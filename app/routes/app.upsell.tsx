@@ -3,6 +3,7 @@ import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "re
 import { useActionData, useLoaderData, useNavigation, useRouteError, useSubmit } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
+import { ListSkeleton } from "../components/ListSkeleton";
 import { authenticate } from "../shopify.server";
 import { createUpsellRule, deleteUpsellRules, setUpsellStatus } from "../services/upsell/service.server";
 import { upsellInputSchema } from "../services/upsell/validation";
@@ -75,7 +76,9 @@ export default function Upsell() {
   const { rules } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const submit = useSubmit();
-  const busy = useNavigation().state === "submitting";
+  const nav = useNavigation();
+  const busy = nav.state === "submitting";
+  const reloading = nav.state === "loading" && nav.location?.pathname === "/app/upsell";
 
   const [triggerType, setTriggerType] = useState<"PRODUCT" | "COLLECTION">("PRODUCT");
   const [triggers, setTriggers] = useState<Picked[]>([]);
@@ -205,50 +208,54 @@ export default function Upsell() {
         </s-stack>
       </s-section>
 
-      <s-section heading="Your upsell rules">
-        {rules.length === 0 ? (
-          <s-paragraph>
-            No upsell rules yet. Fill in the form above to add your first one. Offers are never pre-selected
-            for shoppers.
-          </s-paragraph>
-        ) : (
-          <s-table>
-            <s-table-header-row>
-              <s-table-header>Trigger</s-table-header>
-              <s-table-header>Offers</s-table-header>
-              <s-table-header>Discount</s-table-header>
-              <s-table-header>Layout</s-table-header>
-              <s-table-header>Status</s-table-header>
-              <s-table-header>Actions</s-table-header>
-            </s-table-header-row>
-            <s-table-body>
-              {rules.map((r) => (
-                <s-table-row key={r.id}>
-                  <s-table-cell>{r.trigger}</s-table-cell>
-                  <s-table-cell>{r.offers}</s-table-cell>
-                  <s-table-cell>{r.discount}</s-table-cell>
-                  <s-table-cell>{r.layout}</s-table-cell>
-                  <s-table-cell>
-                    <s-badge tone={r.status === "ACTIVE" ? "success" : "neutral"}>
-                      {r.status === "ACTIVE" ? "Active" : "Paused"}
-                    </s-badge>
-                  </s-table-cell>
-                  <s-table-cell>
-                    <s-stack direction="inline" gap="small">
-                      <s-button onClick={() => act(r.status === "ACTIVE" ? "pause" : "activate", r.id)}>
-                        {r.status === "ACTIVE" ? "Pause" : "Resume"}
-                      </s-button>
-                      <s-button tone="critical" onClick={() => act("delete", r.id)}>
-                        Delete
-                      </s-button>
-                    </s-stack>
-                  </s-table-cell>
-                </s-table-row>
-              ))}
-            </s-table-body>
-          </s-table>
-        )}
-      </s-section>
+      {reloading ? (
+        <ListSkeleton label="Loading upsell rules…" rows={3} />
+      ) : (
+        <s-section heading="Your upsell rules">
+          {rules.length === 0 ? (
+            <s-paragraph>
+              No upsell rules yet. Fill in the form above to add your first one. Offers are never pre-selected
+              for shoppers.
+            </s-paragraph>
+          ) : (
+            <s-table>
+              <s-table-header-row>
+                <s-table-header>Trigger</s-table-header>
+                <s-table-header>Offers</s-table-header>
+                <s-table-header>Discount</s-table-header>
+                <s-table-header>Layout</s-table-header>
+                <s-table-header>Status</s-table-header>
+                <s-table-header>Actions</s-table-header>
+              </s-table-header-row>
+              <s-table-body>
+                {rules.map((r) => (
+                  <s-table-row key={r.id}>
+                    <s-table-cell>{r.trigger}</s-table-cell>
+                    <s-table-cell>{r.offers}</s-table-cell>
+                    <s-table-cell>{r.discount}</s-table-cell>
+                    <s-table-cell>{r.layout}</s-table-cell>
+                    <s-table-cell>
+                      <s-badge tone={r.status === "ACTIVE" ? "success" : "neutral"}>
+                        {r.status === "ACTIVE" ? "Active" : "Paused"}
+                      </s-badge>
+                    </s-table-cell>
+                    <s-table-cell>
+                      <s-stack direction="inline" gap="small">
+                        <s-button onClick={() => act(r.status === "ACTIVE" ? "pause" : "activate", r.id)}>
+                          {r.status === "ACTIVE" ? "Pause" : "Resume"}
+                        </s-button>
+                        <s-button tone="critical" onClick={() => act("delete", r.id)}>
+                          Delete
+                        </s-button>
+                      </s-stack>
+                    </s-table-cell>
+                  </s-table-row>
+                ))}
+              </s-table-body>
+            </s-table>
+          )}
+        </s-section>
+      )}
     </s-page>
   );
 }

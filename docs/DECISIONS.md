@@ -163,6 +163,18 @@ measured (no store); defaults are chosen so a fixed bundle is: pick products, Ne
 - **Non-retriable sync failures roll back** the change that caused them (draft/previous status) instead of leaving the shop failed.
 - **Privacy:** no customer data is stored; `shop/redact` deletes all shop rows.
 
+## Platform requirements and gap audit (2026-12-04)
+
+- **Network access declaration:** `[network_access] allowed_sources = []` in `shopify.app.toml` (required from 2026-12-08 for apps with a theme
+  extension or app proxy). Empty is correct because storefront code only calls same-origin endpoints; guarded by `tests/app-config.test.ts`.
+- **IP allowlist** for custom apps on stores outside the organization (from 2026-11-20): configured in the Dev Dashboard, not in code. Documented in SETUP and RUNBOOK.
+- **Distribution is permanent** (docs: "You can't change the method after you select it"). Consequence: the pilot app is Custom; an App Store
+  listing needs a separate Public app. This changes the Phase 10 plan: it is a new app and a new install flow, not a switch.
+- **Env loading** treats empty values as unset (the shipped `.env.example` has empty optional keys; before this, copying it crashed the app at boot).
+- **Bundle badge** is now persisted (`Bundle.badge`), shown in the storefront metafield, and stripped from the size-limited Function pack.
+- **Edit bundle** (title, badge, discount, quantities) added; products are not editable (create a new bundle). Rolls back on non-retriable sync failures.
+- **Theme deep links** use the documented format (`activateAppId` / `addAppBlockId` with `api_key/handle`, `target=newAppsSection`).
+
 ## Open items (carry forward)
 
 - Combined-discount behaviour with real merchant discount codes: unit tests cannot cover Shopify's combination engine; test on a dev store.

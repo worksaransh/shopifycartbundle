@@ -111,6 +111,8 @@ model Bundle {
   shop           Shop         @relation(fields: [shopId], references: [id], onDelete: Cascade)
   type           BundleType
   title          String
+  /// Short label on the storefront card, e.g. "Best value". Optional.
+  badge          String?
   status         RuleStatus   @default(DRAFT)
   discountType   DiscountType
   /// PERCENT: basis points-free integer percent (1-90). AMOUNT/FIXED_PRICE: minor units as string.

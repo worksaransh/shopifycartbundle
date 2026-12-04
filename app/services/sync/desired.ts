@@ -19,6 +19,7 @@ export interface BundleRow {
   id: string;
   type: "FIXED" | "MIX_MATCH";
   title: string;
+  badge?: string | null;
   status: "ACTIVE" | "PAUSED" | "DRAFT";
   discountType: "PERCENT" | "AMOUNT" | "FIXED_PRICE";
   discountValue: string;
@@ -92,6 +93,7 @@ export function toBundleConfig(b: BundleRow): BundleConfig {
   return {
     id: b.id,
     title: b.title,
+    ...(b.badge ? { badge: b.badge } : {}),
     type: b.type,
     discountType: b.discountType,
     discountValue: b.discountValue,
@@ -265,8 +267,11 @@ export function buildRulePack(state: SyncState, currency: string): BuiltPack {
     .filter((b) => b.status === "ACTIVE")
     .sort((a, b) => a.id.localeCompare(b.id))
     .map(toBundleConfig)
-    // handles are for Liquid only; keep them out of the size-limited Function pack
-    .map((b) => ({ ...b, components: b.components.map(({ handle: _handle, ...c }) => c) }));
+    // handles and badge are for Liquid only; keep them out of the size-limited Function pack
+    .map(({ badge: _badge, ...b }) => ({
+      ...b,
+      components: b.components.map(({ handle: _handle, ...c }) => c),
+    }));
   const volume = state.volumeRules
     .filter((v) => v.status === "ACTIVE")
     .sort((a, b) => a.id.localeCompare(b.id))

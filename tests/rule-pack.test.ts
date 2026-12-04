@@ -226,3 +226,15 @@ describe("shop config currency", () => {
     expect(cfg.shippingBar).toMatchObject({ enabled: true, thresholdMinor: "50000", currency: "INR" });
   });
 });
+
+describe("badge reaches the storefront", () => {
+  it("is in the product bundles metafield, and stays out of the Function pack (size budget)", async () => {
+    const fake = new FakeShopify();
+    const r = await syncShop(
+      client(fake),
+      state({ bundles: [bundle("b1", [1, 2], { badge: "Best value" })] }),
+    );
+    expect(JSON.parse(fake.store.get(`${P(1)}|bundles`)!).bundles[0].badge).toBe("Best value");
+    expect(fake.store.get(`${r.ruleDiscountGid}|fn`)).not.toContain("Best value");
+  });
+});

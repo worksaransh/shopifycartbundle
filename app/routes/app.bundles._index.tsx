@@ -3,6 +3,8 @@ import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "re
 import { Form, useActionData, useLoaderData, useNavigation, useRouteError, useSubmit } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
+import { ListSkeleton } from "../components/ListSkeleton";
+import { productPreviewUrl } from "../lib/theme-links";
 import { authenticate } from "../shopify.server";
 import { deleteBundles, setBundlesStatus } from "../services/bundles/service.server";
 
@@ -37,6 +39,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       type: b.type,
       status: b.status,
       products: ((b.items ?? []) as unknown[]).length,
+      previewUrl: productPreviewUrl(
+        session.shop,
+        ((b.items ?? []) as unknown as { handle?: string; productGid?: string }[]).find((i) => i.productGid)
+          ?.handle,
+      ),
       orders: byRef.get(b.id)?._count._all ?? 0,
       revenueMinor: String(byRef.get(b.id)?._sum.revenueMinor ?? 0),
     })),
@@ -91,12 +98,7 @@ export default function Bundles() {
       )}
 
       {loading ? (
-        <s-section>
-          <s-stack gap="base">
-            <s-spinner accessibilityLabel="Loading bundles" />
-            <s-text>Loading bundles…</s-text>
-          </s-stack>
-        </s-section>
+        <ListSkeleton label="Loading bundles…" />
       ) : bundles.length === 0 ? (
         <s-section heading={q ? "No bundles match your search" : "Create your first bundle"}>
           <s-stack gap="base">
@@ -147,6 +149,7 @@ export default function Bundles() {
               <s-table-header>Status</s-table-header>
               <s-table-header>Orders</s-table-header>
               <s-table-header>Revenue</s-table-header>
+              <s-table-header>Actions</s-table-header>
             </s-table-header-row>
             <s-table-body>
               {bundles.map((b) => (
@@ -169,6 +172,16 @@ export default function Bundles() {
                   <s-table-cell>{b.orders}</s-table-cell>
                   <s-table-cell>
                     {Number(b.revenueMinor) === 0 ? "-" : (Number(b.revenueMinor) / 100).toFixed(2)}
+                  </s-table-cell>
+                  <s-table-cell>
+                    <s-stack direction="inline" gap="small">
+                      <s-button href={`/app/bundles/${b.id}`}>Edit</s-button>
+                      {b.previewUrl && (
+                        <s-button href={b.previewUrl} target="_blank">
+                          Preview
+                        </s-button>
+                      )}
+                    </s-stack>
                   </s-table-cell>
                 </s-table-row>
               ))}

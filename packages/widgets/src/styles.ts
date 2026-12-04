@@ -29,7 +29,7 @@ export const STOREFRONT_CSS = `${BUNDLE_CARD_CSS}
 .bk-oimg{inline-size:56px;block-size:56px;object-fit:cover;border-radius:4px;flex:none}
 .bk-obody{flex:1;display:grid;gap:2px;min-inline-size:0}
 .bk-otitle{font-weight:600;overflow-wrap:anywhere}
-.bk-osave{font-size:.85em}
+.bk-osave{font-size:.85em;white-space:nowrap}
 .bk-var{min-block-size:44px;max-inline-size:100%;font:inherit}
 .bk-oadd{min-block-size:44px;min-inline-size:44px;padding-inline:16px;border:0;border-radius:6px;background:var(--bk-accent);color:#fff;font:inherit;cursor:pointer}
 .bk-oadd[disabled]{opacity:.6;cursor:not-allowed}

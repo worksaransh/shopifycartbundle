@@ -120,7 +120,10 @@ export const BUNDLE_CARD_CSS = `
 .bk-title{margin-block:0 8px;font-size:1.1em}
 .bk-badge{display:inline-block;padding-inline:8px;padding-block:2px;border-radius:4px;background:var(--bk-accent);color:#fff;font-size:.85em}
 .bk-items{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.bk-item{display:flex;align-items:center;gap:12px}
+.bk-items:not(.bk-mix) .bk-item{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px 12px;align-items:center}
+.bk-mix .bk-item{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.bk-name{min-inline-size:0;overflow-wrap:anywhere}
+.bk-item>.bk-var{grid-column:2;inline-size:100%;max-inline-size:100%;min-block-size:44px;font:inherit}
 .bk-img{inline-size:64px;block-size:64px;object-fit:cover;border-radius:4px;background:color-mix(in srgb,var(--bk-text) 8%,transparent);flex:none}
 .bk-price{margin-block:12px 0}
 .bk-was{opacity:.75}

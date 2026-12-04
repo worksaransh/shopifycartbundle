@@ -3,6 +3,7 @@ import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "re
 import { useActionData, useLoaderData, useNavigation, useRouteError, useSubmit } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
+import { ListSkeleton } from "../components/ListSkeleton";
 import { authenticate } from "../shopify.server";
 import {
   createVolumeRule,
@@ -101,7 +102,9 @@ export default function Volume() {
   const { rules, stacking } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const submit = useSubmit();
-  const busy = useNavigation().state === "submitting";
+  const nav = useNavigation();
+  const busy = nav.state === "submitting";
+  const reloading = nav.state === "loading" && nav.location?.pathname === "/app/volume";
 
   const [targetType, setTargetType] = useState<"PRODUCT" | "COLLECTION">("PRODUCT");
   const [targets, setTargets] = useState<PickerResource[]>([]);
@@ -265,51 +268,57 @@ export default function Volume() {
         </s-stack>
       </s-section>
 
-      <s-section heading="Your volume discounts">
-        {rules.length === 0 ? (
-          <s-paragraph>No volume discounts yet. Fill in the form above and save your first one.</s-paragraph>
-        ) : (
-          <s-table>
-            <s-table-header-row>
-              <s-table-header>Applies to</s-table-header>
-              <s-table-header>Tiers</s-table-header>
-              <s-table-header>Dates</s-table-header>
-              <s-table-header>Status</s-table-header>
-              <s-table-header>Actions</s-table-header>
-            </s-table-header-row>
-            <s-table-body>
-              {rules.map((r) => (
-                <s-table-row key={r.id}>
-                  <s-table-cell>
-                    {r.targetType === "PRODUCT"
-                      ? `${r.targets} product${r.targets === 1 ? "" : "s"}`
-                      : "Collection"}
-                  </s-table-cell>
-                  <s-table-cell>{r.tiers}</s-table-cell>
-                  <s-table-cell>
-                    {r.startsAt || r.endsAt ? `${r.startsAt ?? "any"} to ${r.endsAt ?? "any"}` : "Always"}
-                  </s-table-cell>
-                  <s-table-cell>
-                    <s-badge tone={r.status === "ACTIVE" ? "success" : "neutral"}>
-                      {r.status === "ACTIVE" ? "Active" : "Paused"}
-                    </s-badge>
-                  </s-table-cell>
-                  <s-table-cell>
-                    <s-stack direction="inline" gap="small">
-                      <s-button onClick={() => bulk(r.status === "ACTIVE" ? "pause" : "activate", r.id)}>
-                        {r.status === "ACTIVE" ? "Pause" : "Resume"}
-                      </s-button>
-                      <s-button tone="critical" onClick={() => bulk("delete", r.id)}>
-                        Delete
-                      </s-button>
-                    </s-stack>
-                  </s-table-cell>
-                </s-table-row>
-              ))}
-            </s-table-body>
-          </s-table>
-        )}
-      </s-section>
+      {reloading ? (
+        <ListSkeleton label="Loading volume discounts…" rows={3} />
+      ) : (
+        <s-section heading="Your volume discounts">
+          {rules.length === 0 ? (
+            <s-paragraph>
+              No volume discounts yet. Fill in the form above and save your first one.
+            </s-paragraph>
+          ) : (
+            <s-table>
+              <s-table-header-row>
+                <s-table-header>Applies to</s-table-header>
+                <s-table-header>Tiers</s-table-header>
+                <s-table-header>Dates</s-table-header>
+                <s-table-header>Status</s-table-header>
+                <s-table-header>Actions</s-table-header>
+              </s-table-header-row>
+              <s-table-body>
+                {rules.map((r) => (
+                  <s-table-row key={r.id}>
+                    <s-table-cell>
+                      {r.targetType === "PRODUCT"
+                        ? `${r.targets} product${r.targets === 1 ? "" : "s"}`
+                        : "Collection"}
+                    </s-table-cell>
+                    <s-table-cell>{r.tiers}</s-table-cell>
+                    <s-table-cell>
+                      {r.startsAt || r.endsAt ? `${r.startsAt ?? "any"} to ${r.endsAt ?? "any"}` : "Always"}
+                    </s-table-cell>
+                    <s-table-cell>
+                      <s-badge tone={r.status === "ACTIVE" ? "success" : "neutral"}>
+                        {r.status === "ACTIVE" ? "Active" : "Paused"}
+                      </s-badge>
+                    </s-table-cell>
+                    <s-table-cell>
+                      <s-stack direction="inline" gap="small">
+                        <s-button onClick={() => bulk(r.status === "ACTIVE" ? "pause" : "activate", r.id)}>
+                          {r.status === "ACTIVE" ? "Pause" : "Resume"}
+                        </s-button>
+                        <s-button tone="critical" onClick={() => bulk("delete", r.id)}>
+                          Delete
+                        </s-button>
+                      </s-stack>
+                    </s-table-cell>
+                  </s-table-row>
+                ))}
+              </s-table-body>
+            </s-table>
+          )}
+        </s-section>
+      )}
 
       <s-section heading="Bundles and volume discounts together">
         <s-stack gap="base">

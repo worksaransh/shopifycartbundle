@@ -2,14 +2,25 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   shop: { findUnique: vi.fn() },
-  bundle: { create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
+  bundle: {
+    create: vi.fn(),
+    updateMany: vi.fn(),
+    deleteMany: vi.fn(),
+    findMany: vi.fn(),
+    findFirst: vi.fn(),
+  },
 }));
 const sync = vi.hoisted(() => vi.fn());
 vi.mock("../app/db.server", () => ({ default: db }));
 vi.mock("../app/services/sync/repo.server", () => ({ syncShopMetafields: sync }));
 
 import { bundleInputSchema, fieldErrors } from "../app/services/bundles/validation";
-import { createBundle, deleteBundles, setBundlesStatus } from "../app/services/bundles/service.server";
+import {
+  createBundle,
+  deleteBundles,
+  setBundlesStatus,
+  updateBundle,
+} from "../app/services/bundles/service.server";
 
 const P = (n: number) => `gid://shopify/Product/${n}`;
 const valid = {
@@ -163,5 +174,81 @@ describe("non-retriable sync failures roll back to a safe state", () => {
       where: { shopId: "shop1", id: "b" },
       data: { status: "DRAFT" },
     });
+  });
+});
+
+describe("badge", () => {
+  it("is stored with the bundle (it used to be dropped)", async () => {
+    await createBundle("dev.myshopify.com", { ...valid, badge: "Best value" });
+    expect(db.bundle.create.mock.calls[0][0].data.badge).toBe("Best value");
+    await createBundle("dev.myshopify.com", valid);
+    expect(db.bundle.create.mock.calls[1][0].data.badge).toBeNull();
+  });
+});
+
+describe("updateBundle", () => {
+  const existing = {
+    id: "bundle1",
+    type: "FIXED",
+    title: "Old title",
+    badge: null,
+    discountType: "PERCENT",
+    discountValue: "15",
+    items: [
+      { productGid: P(1), handle: "mug", quantity: 1 },
+      { productGid: P(2), handle: "plate", quantity: 1 },
+    ],
+  };
+  const edit = {
+    title: "New title",
+    badge: "Best value",
+    discountType: "PERCENT" as const,
+    discountValue: 20,
+    quantities: { [P(2)]: 2 },
+  };
+
+  beforeEach(() => db.bundle.findFirst.mockResolvedValue(existing));
+
+  it("looks the bundle up scoped to the shop, keeps products and handles, applies new quantities, and syncs", async () => {
+    const r = await updateBundle("dev.myshopify.com", "bundle1", edit);
+    expect(r).toEqual({ ok: true, id: "bundle1", synced: true });
+    expect(db.bundle.findFirst).toHaveBeenCalledWith({ where: { shopId: "shop1", id: "bundle1" } });
+    const call = db.bundle.updateMany.mock.calls[0][0];
+    expect(call.where).toEqual({ shopId: "shop1", id: "bundle1" });
+    expect(call.data).toMatchObject({ title: "New title", badge: "Best value", discountValue: "20" });
+    expect(call.data.items).toEqual([
+      { productGid: P(1), handle: "mug", quantity: 1 },
+      { productGid: P(2), handle: "plate", quantity: 2 },
+    ]);
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+  it("rejects invalid edits with the same messages as the wizard and writes nothing", async () => {
+    const r = await updateBundle("dev.myshopify.com", "bundle1", { ...edit, discountValue: 95 });
+    expect(r).toMatchObject({ ok: false, errors: { discountValue: expect.stringMatching(/at most 90/) } });
+    expect(db.bundle.updateMany).not.toHaveBeenCalled();
+    expect(sync).not.toHaveBeenCalled();
+  });
+  it("says so when the bundle is gone (or belongs to another shop)", async () => {
+    db.bundle.findFirst.mockResolvedValue(null);
+    expect(await updateBundle("dev.myshopify.com", "nope", edit)).toMatchObject({
+      ok: false,
+      errors: { form: expect.stringMatching(/no longer exists/) },
+    });
+    expect(db.bundle.updateMany).not.toHaveBeenCalled();
+  });
+  it("restores the previous values if the change cannot go live for a reason Retry cannot fix", async () => {
+    sync
+      .mockResolvedValueOnce({
+        ok: false,
+        message: "Active rules is 12000 bytes; the limit is 9500.",
+        retryScheduled: false,
+        retriable: false,
+      })
+      .mockResolvedValue({ ok: true, set: 1, deleted: 0 });
+    const r = await updateBundle("dev.myshopify.com", "bundle1", edit);
+    expect(r).toMatchObject({ ok: true, synced: false });
+    const restore = db.bundle.updateMany.mock.calls[1][0];
+    expect(restore.data).toMatchObject({ title: "Old title", discountValue: "15", discountType: "PERCENT" });
+    expect(restore.data.items).toEqual(existing.items);
   });
 });

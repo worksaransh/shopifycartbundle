@@ -111,3 +111,15 @@ the latest backup into a scratch database and run `npx prisma migrate status` an
 ## Production monitoring (to set up)
 
 `/healthz` uptime monitor, error tracking (Sentry), the alerts in REVIEW.md, and `npm run report -- --shop <domain> --days 7` weekly.
+
+## Before installing on a store outside your organization (Shopify requirements, checked 2026-12-04)
+
+1. **Distribution is permanent.** Pick **Custom** for client stores. A later App Store listing needs a separate app (new client id).
+2. **IP allowlist** (Dev Dashboard > your app): required for new installs outside your organization since 2026-11-20, and for every existing install from 2027-01-01.
+   Requests from outside the list fail with 403, which shows up as a "Shopify returned HTTP 403" sync failure. Fixed outbound IPs: list them. Changing IPs
+   (serverless): allow the host's ASN and countries. Re-check after changing hosts.
+3. **`network_access.allowed_sources`** in `shopify.app.toml` (required from 2026-12-08): currently `[]`, which is correct while the storefront code calls only
+   the store's own origin. If a future change makes the storefront call another host, add its HTTPS origin here, run `shopify app deploy`, and update
+   `tests/app-config.test.ts`. Test with Shopify's "Network access testing preview" on a development store.
+4. **Expiring offline tokens** are on (`future.expiringOfflineAccessTokens`). Required for custom apps created on or after 2026-12-01.
+5. **App URLs**: `application_url`, `auth.redirect_urls`, `app_proxy.url` point at the production host, then `shopify app deploy`.

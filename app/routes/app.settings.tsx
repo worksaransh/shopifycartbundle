@@ -6,6 +6,8 @@ import { currencyExponent, decimalToMinor, minorToDecimal } from "@bundlekit/pri
 import { DEFAULT_STRINGS, STRING_KEYS } from "@bundlekit/widgets";
 import pkg from "../../package.json";
 import db from "../db.server";
+import { env } from "../lib/env.server";
+import { themeLinks } from "../lib/theme-links";
 import { authenticate } from "../shopify.server";
 import { saveSettings, setKillSwitch } from "../services/settings/service.server";
 import { contrastWarnings, settingsInputSchema } from "../services/settings/validation";
@@ -27,6 +29,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const s = (shop?.settings ?? {}) as Stored;
   return {
     domain: session.shop,
+    links: themeLinks(session.shop, env().SHOPIFY_API_KEY),
+    supportEmail: env().SUPPORT_EMAIL ?? null,
     currency: data.shop.currencyCode,
     version: pkg.version,
     killSwitch: s.killSwitch === true,
@@ -142,9 +146,17 @@ export default function Settings() {
             Turn on the BundleKit app embed in your theme so the cart bar and upsells can show. Add the Bundle
             and Volume blocks on your product page template.
           </s-paragraph>
-          <s-button href={`https://${d.domain}/admin/themes/current/editor?context=apps`} target="_blank">
-            Open theme editor
-          </s-button>
+          <s-stack direction="inline" gap="base">
+            <s-button href={d.links.embed} target="_blank">
+              Turn on cart embed
+            </s-button>
+            <s-button href={d.links.bundleBlock} target="_blank">
+              Add Bundle block
+            </s-button>
+            <s-button href={d.links.volumeBlock} target="_blank">
+              Add Volume tiers block
+            </s-button>
+          </s-stack>
         </s-stack>
       </s-section>
 
@@ -236,7 +248,12 @@ export default function Settings() {
           <s-button variant="primary" onClick={save} {...(busy ? { loading: true } : {})}>
             Save settings
           </s-button>
-          <s-text>BundleKit version {d.version}. Need help? Contact your account manager.</s-text>
+          <s-text>
+            BundleKit version {d.version}.{" "}
+            {d.supportEmail
+              ? `Need help? Email ${d.supportEmail}.`
+              : "Need help? Contact your account manager."}
+          </s-text>
         </s-stack>
       </s-section>
     </s-page>

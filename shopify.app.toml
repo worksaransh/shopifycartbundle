@@ -11,6 +11,15 @@ scopes = "read_products,write_products,read_orders,write_discounts"
 [auth]
 redirect_urls = ["https://example.invalid/auth/callback"]
 
+# Network access declaration. REQUIRED from 8 Dec 2026 for apps that use a theme app extension or an app proxy and are
+# installed on stores outside your organization (https://shopify.dev/docs/apps/build/security/storefront/declare-network-access).
+# BundleKit's storefront code only calls the store's OWN origin (/cart/*.js, the section rendering API and the
+# same-origin app proxy at /apps/bundlekit/event); its JS and CSS are served from Shopify's CDN by the theme extension.
+# It contacts no external server, so the correct declaration is an EMPTY list (an empty list counts as a declaration).
+# Do not add hosts here unless the storefront code is changed to call them.
+[network_access]
+allowed_sources = []
+
 # Storefront beacons: https://<shop>/apps/bundlekit/event -> <app_url>/proxy/event (signature verified in the route)
 [app_proxy]
 url = "https://example.invalid/proxy"

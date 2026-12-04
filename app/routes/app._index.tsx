@@ -3,6 +3,8 @@ import { useFetcher, useLoaderData, useNavigate } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { formatMoney } from "@bundlekit/widgets";
 import db from "../db.server";
+import { env } from "../lib/env.server";
+import { themeLinks } from "../lib/theme-links";
 import { authenticate } from "../shopify.server";
 import { computeKpis, lastDays, MIN_ORDERS_FOR_AOV } from "../services/analytics/metrics";
 import { loadKpis } from "../services/analytics/metrics.server";
@@ -24,6 +26,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       days,
       month,
       domain: session.shop,
+      links: themeLinks(session.shop, env().SHOPIFY_API_KEY),
       currency: "USD",
       kpis: computeKpis([], [], [], lastDays(new Date(), days)),
       syncStatus: "IDLE" as const,
@@ -43,6 +46,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     days,
     month,
     domain: session.shop,
+    links: themeLinks(session.shop, env().SHOPIFY_API_KEY),
     currency,
     kpis,
     syncStatus: shop.syncStatus,
@@ -182,11 +186,8 @@ export default function Home() {
           <Step done={d.embedConfirmed} title="Turn on the app embed in your theme">
             {!d.embedConfirmed && (
               <s-stack direction="inline" gap="base">
-                <s-button
-                  href={`https://${d.domain}/admin/themes/current/editor?context=apps`}
-                  target="_blank"
-                >
-                  Open theme editor
+                <s-button href={d.links.embed} target="_blank">
+                  Turn on in theme editor
                 </s-button>
                 <s-button
                   onClick={() => fetcher.submit({ intent: "confirm-embed" }, { method: "post" })}
@@ -203,6 +204,14 @@ export default function Home() {
                 Create bundle
               </s-button>
             )}
+            <s-stack direction="inline" gap="base">
+              <s-button href={d.links.bundleBlock} target="_blank">
+                Add Bundle block to product page
+              </s-button>
+              <s-button href={d.links.volumeBlock} target="_blank">
+                Add Volume tiers block
+              </s-button>
+            </s-stack>
           </Step>
           <Step done={d.shippingBarOn} title="Set your free-shipping bar">
             {!d.shippingBarOn && <s-button href="/app/settings">Open settings</s-button>}

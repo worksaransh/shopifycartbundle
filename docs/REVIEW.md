@@ -51,3 +51,25 @@ Commands used are in the session log; the tenant and webhook checks are automate
 | 10  | Beacon abuse or runaway client                                | Count of 429 from `/proxy/event` per shop                                                                                                |
 
 Error tracking, the uptime monitor and these alerts are **not set up** (they need accounts); only `/healthz` and `/api/jobs/reconcile` exist.
+
+## Gap audit 2026-12-04 (UI, UX, backend, features)
+
+Found and fixed in this pass (all with tests, except the visual items which were measured in a browser):
+
+| Gap                                                                                    | Fix                                                                                                       |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Wizard collected **badge text** but never saved it, so no storefront badge ever showed | Persisted (`Bundle.badge`), synced to the storefront metafield, kept out of the Function pack             |
+| **No way to edit a bundle** (create, pause, delete only)                               | Edit page for title, badge, discount, quantities; rollback on failure                                     |
+| `.env.example` with empty optional keys **crashed the app at boot**                    | Empty values treated as unset; test loads the shipped example                                             |
+| Generic "Open theme editor" button; manual block placement                             | One-click deep links for the embed and the Bundle / Volume blocks (documented format)                     |
+| Lists had a spinner or nothing while loading                                           | Shared loading skeleton on Bundles, Volume, Upsell                                                        |
+| No "Preview on my store"                                                               | Preview link on each bundle row and on the edit page                                                      |
+| Support contact was a placeholder                                                      | Optional `SUPPORT_EMAIL` shown in Settings                                                                |
+| **Missing `network_access.allowed_sources`** (required from 2026-12-08)                | Declared as an empty list, with a test                                                                    |
+| Bundle card squeezed the product name at 320 px; offer "Save 10%" wrapped              | CSS fixed; re-measured: 18 viewport/direction combinations, 0 overflow, 0 small targets, 0 console errors |
+| No setup guide for arbitrary stores                                                    | `docs/SETUP.md` and README                                                                                |
+
+Still open (unchanged unless noted): everything marked **No** in the findings table above; admin screens are English-only (the storefront is
+fully string-table driven); shipping-bar "position" setting from the UX spec is not built (the bar sits at the top of the cart);
+Settings has no contextual save bar or unsaved-changes guard (the wizard and edit page do); admin pages have not had a screen-reader or
+1024 px pass in a browser (they need an installed app to render); Trigger.dev, Sentry, uptime monitor, backups restore test, Playwright E2E.

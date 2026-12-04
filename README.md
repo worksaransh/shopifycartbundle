@@ -56,7 +56,7 @@ docs/                      UX_SPEC, DECISIONS, BACKLOG, RUNBOOK, METRICS, SECURI
 
 ## Status
 
-All code below is built and covered by automated tests (227 tests, run in CI). **Nothing has been run on a real Shopify store yet**:
+All code below is built and covered by automated tests (249 tests at the time of writing, run in CI). **Nothing has been run on a real Shopify store yet**:
 no install, no checkout, no theme rendering, no Lighthouse. That is the main remaining risk; the exact steps are the
 "Dev-store verification checklist" in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
@@ -77,26 +77,48 @@ no install, no checkout, no theme rendering, no Lighthouse. That is the main rem
 Known limits: about 10 to 20 active rules per shop (checkout config budget), per-instance rate limiting, last-write-wins sync.
 See [docs/REVIEW.md](docs/REVIEW.md) for the full list of findings and which are still open.
 
-## Getting started
+## Install on any Shopify store
 
-Prerequisites: Node 22.12+, a Postgres database (Supabase works), a Shopify Partner account with a development store, and
-the [Shopify CLI](https://shopify.dev/docs/api/shopify-cli).
+Works with any store and any Online Store 2.0 theme (and the cart features on older themes). Full guide: **[docs/SETUP.md](docs/SETUP.md)**.
+
+1. **Accounts:** a Shopify Partner account (free), a development store, and a Postgres database (Supabase is fine).
+2. **Get the code and settings:**
 
 ```bash
-cp .env.example .env          # fill in values; never commit .env
+git clone https://github.com/worksaransh/shopifycartbundle.git && cd shopifycartbundle
 npm install
+cp .env.example .env          # set DATABASE_URL, DIRECT_URL and TOKEN_ENCRYPTION_KEY
 npx prisma migrate deploy
-npm run db:seed               # optional: sample dev shop
-shopify app config link       # writes client_id into shopify.app.toml
-npm run dev                   # shopify app dev
 ```
 
-Generate secrets:
+3. **Install on your development store:**
 
 ```bash
-openssl rand -base64 32       # TOKEN_ENCRYPTION_KEY
-openssl rand -hex 32          # CRON_SECRET (optional, enables /api/jobs/reconcile)
+shopify auth login
+shopify app config link
+npm run dev
 ```
+
+4. **Turn it on in the theme.** In the app, press the buttons on the Home checklist: _Turn on in theme editor_, _Add Bundle block_, _Add Volume tiers block_. BundleKit never edits your theme code.
+5. **Create a bundle** (Bundles > Create bundle), then test it with the 5-minute smoke test in [docs/SETUP.md](docs/SETUP.md#7-check-it-works-5-minute-smoke-test).
+6. **For a client store:** host the app, set the IP allowlist, and generate a Custom distribution install link per store (SETUP.md, step 4).
+
+**Four Shopify rules to know before installing on a client store** (details in [SETUP.md](docs/SETUP.md#0-read-this-first-four-rules-from-shopify-checked-against-shopifydev-on-2026-12-04)):
+the distribution method (Custom or Public) cannot be changed once chosen; custom apps on stores outside your organization need an
+**IP allowlist**; apps with a theme extension must declare `network_access.allowed_sources` (done: empty list); and expiring offline tokens are
+required for new custom apps (done).
+
+Checkout note: discounts are Shopify Functions and apply in Shopify's own checkout. Test them if the store uses a third-party checkout.
+
+## Design preview
+
+Rendered from the real built storefront widgets in headless Chromium (not from a live store). Checked at 320, 390 and 1440 px, left-to-right
+and right-to-left: no horizontal scroll, touch targets of at least 44 px, a 3 px focus ring, 6.4:1 button contrast. Re-run with
+`node scripts/visual-check.cjs` (needs Playwright).
+
+| Bundle card, phone (320 px)                                    | Bundle card, right-to-left                                    | Cart drawer: shipping bar and upsells                    |
+| -------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------- |
+| ![Bundle card at 320 px](docs/screenshots/bundle-card-320.png) | ![Bundle card, RTL](docs/screenshots/bundle-card-rtl-320.png) | ![Cart drawer](docs/screenshots/cart-drawer-desktop.png) |
 
 ## Scripts
 
@@ -121,6 +143,7 @@ CI (`.github/workflows/ci.yml`) runs migrations on a clean Postgres, then lint, 
 
 ## Documentation
 
+- [docs/SETUP.md](docs/SETUP.md): install on any Shopify store, theme setup, troubleshooting
 - [docs/UX_SPEC.md](docs/UX_SPEC.md): screens, widgets, UX rules, data model
 - [docs/DECISIONS.md](docs/DECISIONS.md): versions, scopes, limits, and why
 - [docs/RUNBOOK.md](docs/RUNBOOK.md): env vars, deploy, rollback, sync operations
