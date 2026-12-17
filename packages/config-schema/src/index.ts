@@ -22,8 +22,13 @@ export const KEYS = {
   productBundles: "bundles",
   productVolume: "volume",
   shopUpsells: "upsells",
+  /** Shop-level list of bundles that have a builder UI (mix-and-match and any-item), for the bundle page block. */
+  shopBuilders: "builders",
   functionConfig: "fn",
 } as const;
+
+/** Page metafield (key under the same namespace): the id of the bundle a created bundle page shows. */
+export const PAGE_BUNDLE_KEY = "bundle_id";
 
 export const STOREFRONT_MAX_BYTES = 100_000;
 export const FUNCTION_MAX_BYTES = 9_500;
@@ -46,14 +51,27 @@ export const componentSchema = z
       .regex(/^[a-z0-9][a-z0-9-]*$/)
       .max(255)
       .optional(),
+    /** "Any product in the store". */
+    any: z.literal(true).optional(),
     quantity: z.number().int().min(1).max(99),
   })
-  .refine((c) => !!c.productId !== !!c.collectionId, "exactly one of productId or collectionId");
+  .refine(
+    (c) => [c.productId, c.collectionId, c.any].filter(Boolean).length === 1,
+    "exactly one of productId, collectionId or any",
+  );
 
-export const bundleSchema = z.object({
+/** One step of a tiered bundle: pick `quantity` items for `discountValue` (PERCENT: 1-90, else minor units for the group). */
+export const bundleTierSchema = z.object({
+  quantity: z.number().int().min(2).max(99),
+  discountType: z.enum(["PERCENT", "AMOUNT", "FIXED_PRICE"]),
+  discountValue: minorString,
+});
+export type BundleTierConfig = z.infer<typeof bundleTierSchema>;
+
+const bundleObject = z.object({
   id: z.string().min(1).max(64),
   title: z.string().min(1).max(80),
-  type: z.enum(["FIXED", "MIX_MATCH"]),
+  type: z.enum(["FIXED", "MIX_MATCH", "ANY_ITEM"]),
   badge: z.string().max(40).optional(),
   discountType: z.enum(["PERCENT", "AMOUNT", "FIXED_PRICE"]),
   /** PERCENT: "1".."90". AMOUNT / FIXED_PRICE: integer minor units per bundle. */
@@ -67,10 +85,34 @@ export const bundleSchema = z.object({
       (cs) => cs.filter((c) => c.collectionId).length <= 1,
       "at most one collection component per bundle",
     ),
+  /** Tiered pricing for MIX_MATCH / ANY_ITEM: "pick 3 for 999, pick 5 for 1499". 2 to 5 tiers, strictly rising quantity. */
+  tiers: z.array(bundleTierSchema).min(2).max(5).optional(),
   startsAt: isoDate.optional(),
   endsAt: isoDate.optional(),
 });
-export type BundleConfig = z.infer<typeof bundleSchema>;
+
+export const bundleSchema = bundleObject.superRefine((b, ctx) => {
+  const add = (message: string, path: (string | number)[]) => ctx.addIssue({ code: "custom", message, path });
+  const pool = b.components.filter((c) => c.collectionId || c.any);
+  if (b.type === "ANY_ITEM" && !(b.components.length === 1 && b.components[0].any))
+    add("an any-item bundle has exactly one 'any' component", ["components"]);
+  if (b.type === "MIX_MATCH" && !(b.components.length === 1 && b.components[0].collectionId))
+    add("a mix-and-match bundle has exactly one collection component", ["components"]);
+  if (b.type === "FIXED" && b.components.some((c) => c.collectionId || c.any))
+    add("a fixed bundle uses products only", ["components"]);
+  if (b.tiers) {
+    if (b.type === "FIXED") add("tiers are for mix-and-match and any-item bundles", ["tiers"]);
+    if (pool.length !== 1 || b.components.length !== 1)
+      add("a tiered bundle has exactly one pool component", ["components"]);
+    b.tiers.forEach((t, i) => {
+      if (i > 0 && t.quantity <= b.tiers![i - 1].quantity)
+        add("tier quantities must strictly increase", ["tiers", i, "quantity"]);
+      if (t.discountType === "PERCENT" && (Number(t.discountValue) < 1 || Number(t.discountValue) > 90))
+        add("percent must be 1 to 90", ["tiers", i, "discountValue"]);
+    });
+  }
+});
+export type BundleConfig = z.infer<typeof bundleObject>;
 
 export const tierSchema = z.object({
   minQty: z.number().int().min(2),
@@ -133,6 +175,12 @@ export const upsellStorefrontSchema = z.object({
 export const shopUpsellsSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   rules: z.array(upsellStorefrontSchema).max(20),
+});
+
+/** Shop metafield `builders`: bundles the bundle-page block can render (mix-and-match and any-item). */
+export const shopBuildersSchema = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  bundles: z.array(bundleSchema).max(20),
 });
 
 export const productBundlesSchema = z.object({

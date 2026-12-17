@@ -7,6 +7,7 @@ import {
   productVolumeSchema,
   rulePackSchema,
   shopUpsellsSchema,
+  shopBuildersSchema,
   serialize,
   shopConfigSchema,
   SCHEMA_VERSION,
@@ -17,12 +18,13 @@ import {
 /** Rows as stored by Prisma, reduced to what sync needs. */
 export interface BundleRow {
   id: string;
-  type: "FIXED" | "MIX_MATCH";
+  type: "FIXED" | "MIX_MATCH" | "ANY_ITEM";
   title: string;
   badge?: string | null;
   status: "ACTIVE" | "PAUSED" | "DRAFT";
   discountType: "PERCENT" | "AMOUNT" | "FIXED_PRICE";
   discountValue: string;
+  tiers?: unknown;
   items: unknown;
   startsAt: Date | null;
   endsAt: Date | null;
@@ -82,6 +84,7 @@ interface RawItem {
   productGid?: string;
   collectionGid?: string;
   handle?: string;
+  any?: boolean;
   quantity: number;
 }
 
@@ -98,10 +101,15 @@ export function toBundleConfig(b: BundleRow): BundleConfig {
     discountType: b.discountType,
     discountValue: b.discountValue,
     components: items.map((i) => ({
-      ...(i.productGid ? { productId: i.productGid } : { collectionId: i.collectionGid }),
+      ...(i.any
+        ? { any: true as const }
+        : i.productGid
+          ? { productId: i.productGid }
+          : { collectionId: i.collectionGid }),
       ...(i.handle ? { handle: i.handle } : {}),
       quantity: i.quantity,
     })),
+    ...(b.tiers ? { tiers: b.tiers as BundleConfig["tiers"] } : {}),
     startsAt: iso(b.startsAt),
     endsAt: iso(b.endsAt),
   };
@@ -189,6 +197,23 @@ export function buildDesired(
       { schemaVersion: SCHEMA_VERSION, rules: upsellRules },
       STOREFRONT_MAX_BYTES,
       "Upsell rules",
+    ),
+  });
+
+  // Bundles with a builder UI (mix-and-match, any-item) for the bundle-page block. Separate from per-product metafields
+  // because an any-item bundle belongs to no product.
+  const builders = state.bundles
+    .filter((b) => b.status === "ACTIVE" && (b.type === "MIX_MATCH" || b.type === "ANY_ITEM"))
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(toBundleConfig);
+  metafields.push({
+    ownerId: shopGid,
+    key: KEYS.shopBuilders,
+    value: serialize(
+      shopBuildersSchema,
+      { schemaVersion: SCHEMA_VERSION, bundles: builders },
+      STOREFRONT_MAX_BYTES,
+      "Bundle builder list",
     ),
   });
 

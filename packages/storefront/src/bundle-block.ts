@@ -1,4 +1,9 @@
-import { computeBundleDiscount, type BundleRule, type PricingLine } from "@bundlekit/pricing";
+import {
+  computeBundleDiscount,
+  type BundleRule,
+  type BundleTier,
+  type PricingLine,
+} from "@bundlekit/pricing";
 import { formatMoney, resolveStrings, t, type Strings } from "@bundlekit/widgets";
 import { addItems, announceCartChange, CartError } from "./cart-api";
 import type { Beacon } from "./beacon";
@@ -51,9 +56,12 @@ function readVariant(host: Element): { variantId: string; price: number; availab
   return { variantId: value, price, available: (opt as HTMLElement).dataset.available !== "false" };
 }
 
+/** Bundles where the shopper picks items from a pool: a collection (MIX_MATCH) or the whole store (ANY_ITEM). */
+const isPool = (root: HTMLElement) => root.dataset.type === "MIX_MATCH" || root.dataset.type === "ANY_ITEM";
+
 function readRows(root: HTMLElement): Row[] {
   const rows: Row[] = [];
-  if (root.dataset.type === "MIX_MATCH") {
+  if (isPool(root)) {
     root.querySelectorAll<HTMLElement>("[data-bk-pick]").forEach((pick) => {
       const qty = Number(pick.querySelector<HTMLInputElement>("[data-bk-qty]")?.value) || 0;
       const v = readVariant(pick);
@@ -82,11 +90,38 @@ function readRows(root: HTMLElement): Row[] {
   return rows;
 }
 
+/** data-tiers: [{quantity, discountType, discountValue}] (values may be strings in the metafield). Invalid input means "no tiers". */
+export function parseTiers(raw: string | undefined): BundleTier[] | undefined {
+  if (!raw) return undefined;
+  try {
+    const list = JSON.parse(raw) as { quantity: unknown; discountType: unknown; discountValue: unknown }[];
+    const tiers = list.map((t) => ({
+      quantity: Number(t.quantity),
+      discountType: t.discountType as BundleTier["discountType"],
+      discountValue: Number(t.discountValue),
+    }));
+    const ok =
+      tiers.length >= 2 &&
+      tiers.every(
+        (t, i) =>
+          Number.isInteger(t.quantity) &&
+          Number.isFinite(t.discountValue) &&
+          (i === 0 || t.quantity > tiers[i - 1].quantity),
+      );
+    return ok ? tiers : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function initBundleBlock(root: HTMLElement, deps: BlockDeps = {}): void {
   safely(() => {
     const id = root.dataset.bundleId;
-    const mix = root.dataset.type === "MIX_MATCH";
-    const need = Number(root.dataset.need) || 0;
+    const pool = isPool(root);
+    const anyItem = root.dataset.type === "ANY_ITEM";
+    const tiers = pool ? parseTiers(root.dataset.tiers) : undefined;
+    const need = Number(root.dataset.need) || tiers?.[0].quantity || 0;
+    const maxQty = tiers ? tiers[tiers.length - 1].quantity : need;
     const discountType = root.dataset.discountType as BundleRule["discountType"];
     const discountValue = Number(root.dataset.discountValue);
     const currency = root.dataset.currency ?? "USD";
@@ -104,16 +139,21 @@ export function initBundleBlock(root: HTMLElement, deps: BlockDeps = {}): void {
     if (!button) return;
 
     const expectedFixed = root.querySelectorAll("[data-bk-item]").length;
+    const set = (sel: string, text: string) => {
+      const e = q<HTMLElement>(sel);
+      if (e) e.textContent = text;
+    };
 
     function recompute() {
       const rows = readRows(root);
-      const soldOut = rows.some((r) => !r.available) || (!mix && rows.length < expectedFixed);
+      const soldOut = rows.some((r) => !r.available) || (!pool && rows.length < expectedFixed);
       const count = rows.reduce((n, r) => n + r.quantity, 0);
-      const countEl = q<HTMLElement>("[data-bk-count]");
-      if (countEl) countEl.textContent = `${count}/${need}`;
 
-      const components: BundleRule["components"] = mix
-        ? [{ collectionId: root.dataset.collectionId ?? "c", quantity: need }]
+      const poolComponent: BundleRule["components"][number] = anyItem
+        ? { any: true, quantity: need }
+        : { collectionId: root.dataset.collectionId ?? "c", quantity: need };
+      const components: BundleRule["components"] = pool
+        ? [poolComponent]
         : rows.map((r) => ({ productId: r.productId, quantity: r.quantity }));
       const lines: PricingLine[] = rows.map((r, i) => ({
         id: String(i),
@@ -122,18 +162,15 @@ export function initBundleBlock(root: HTMLElement, deps: BlockDeps = {}): void {
         quantity: r.quantity,
         unitPriceMinor: r.unitPriceMinor,
         bundleId: id,
-        collectionIds: mix ? [root.dataset.collectionId ?? "c"] : undefined,
+        collectionIds: pool && !anyItem ? [root.dataset.collectionId ?? "c"] : undefined,
       }));
       const original = lines.reduce((n, l) => n + l.quantity * l.unitPriceMinor, 0);
-      const saved = computeBundleDiscount(
-        { id: id as string, discountType, discountValue, components },
+      const result = computeBundleDiscount(
+        { id: id as string, discountType, discountValue, components, ...(tiers ? { tiers } : {}) },
         lines,
-      ).totalMinor;
+      );
+      const saved = result.totalMinor;
 
-      const set = (sel: string, text: string) => {
-        const e = q<HTMLElement>(sel);
-        if (e) e.textContent = text;
-      };
       if (rows.length > 0) {
         set("[data-bk-original]", formatMoney(original, currency, locale));
         set("[data-bk-now]", formatMoney(original - saved, currency, locale));
@@ -141,14 +178,87 @@ export function initBundleBlock(root: HTMLElement, deps: BlockDeps = {}): void {
           "[data-bk-save]",
           saved > 0 ? t(strings["bundle.save"], { percent: Math.round((saved * 100) / original) }) : "",
         );
+      } else {
+        set("[data-bk-original]", "");
+        set("[data-bk-now]", "");
+        set("[data-bk-save]", "");
       }
-      const complete = mix ? count === need : !soldOut;
+
+      // A pool bundle is complete at exactly one tier size (no leftover items), or exactly N when it has no tiers.
+      const complete = pool ? (tiers ? tiers.some((x) => x.quantity === count) : count === need) : !soldOut;
       button!.disabled = soldOut || !complete || saved <= 0;
       if (note) note.textContent = soldOut ? strings["bundle.soldOut"] : "";
+
+      if (pool) {
+        set("[data-bk-count]", `${count}/${tiers ? maxQty : need}`);
+        // progress sentence under the grid
+        let progress = "";
+        if (count === 0) progress = "";
+        else if (tiers && count < tiers[0].quantity)
+          progress = t(strings["builder.pickMore"], {
+            count: tiers[0].quantity - count,
+            qty: tiers[0].quantity,
+          });
+        else if (!complete && tiers) {
+          const next = tiers.find((x) => x.quantity > count);
+          progress = next
+            ? t(strings["builder.pickMore"], { count: next.quantity - count, qty: next.quantity })
+            : t(strings["builder.pickExact"], { options: tiers.map((x) => x.quantity).join(" / ") });
+        } else if (!complete)
+          progress = t(strings["builder.pickMore"], { count: Math.max(0, need - count), qty: need });
+        else progress = t(strings["builder.picked"], { count });
+        set("[data-bk-progress]", progress);
+
+        // highlight the tier the shopper has reached
+        const reached = tiers ? [...tiers].reverse().find((x) => x.quantity <= count)?.quantity : undefined;
+        root.querySelectorAll<HTMLElement>("[data-bk-tier-row]").forEach((row) => {
+          const on = reached !== undefined && Number(row.dataset.qty) === reached;
+          row.classList.toggle("bk-active", on);
+          if (on) row.setAttribute("aria-current", "true");
+          else row.removeAttribute("aria-current");
+        });
+
+        // stepper limits: never allow more items than the largest tier
+        root.querySelectorAll<HTMLElement>("[data-bk-pick]").forEach((pick) => {
+          const input = pick.querySelector<HTMLInputElement>("[data-bk-qty]");
+          const plus = pick.querySelector<HTMLButtonElement>("[data-bk-step='1']");
+          const minus = pick.querySelector<HTMLButtonElement>("[data-bk-step='-1']");
+          const mine = Number(input?.value) || 0;
+          if (plus) plus.disabled = count >= maxQty || (input?.disabled ?? false);
+          if (minus) minus.disabled = mine <= 0;
+        });
+      }
       // No real saving means no card: never show a fake deal.
-      if (!mix) root.hidden = saved <= 0 && !soldOut;
+      if (!pool) root.hidden = saved <= 0 && !soldOut;
       return { rows, saved };
     }
+
+    // + / - steppers on the product cards
+    root.addEventListener("click", (ev) => {
+      const step = (ev.target as Element | null)?.closest?.<HTMLButtonElement>("[data-bk-step]");
+      const pick = step?.closest<HTMLElement>("[data-bk-pick]");
+      const input = pick?.querySelector<HTMLInputElement>("[data-bk-qty]");
+      if (!step || !pick || !input || step.disabled) return;
+      const next = Math.max(0, (Number(input.value) || 0) + Number(step.dataset.bkStep));
+      input.value = String(next);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const title = pick.dataset.title ?? "";
+      say(`${title}: ${next}`);
+    });
+
+    // search filter over the product cards (pools can have up to 50 products)
+    const search = q<HTMLInputElement>("[data-bk-search]");
+    search?.addEventListener("input", () => {
+      const term = search.value.trim().toLowerCase();
+      let shown = 0;
+      root.querySelectorAll<HTMLElement>("[data-bk-pick]").forEach((pick) => {
+        const match = !term || (pick.dataset.title ?? "").includes(term);
+        pick.hidden = !match;
+        if (match) shown++;
+      });
+      const none = q<HTMLElement>("[data-bk-noresults]");
+      if (none) none.hidden = shown > 0;
+    });
 
     root.addEventListener("change", () => safely(recompute));
     root.addEventListener("input", () => safely(recompute));

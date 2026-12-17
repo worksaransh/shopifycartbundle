@@ -82,6 +82,39 @@ const cartHtml = `
 </fusion-cart-drawer>
 <script type="application/json" id="bk-cart-config">${JSON.stringify(cartConfig)}</script>`;
 
+const builderCards = [
+  "Blue ceramic mug",
+  "Red plate with a very long name that wraps",
+  "Green bowl",
+  "Tall vase",
+  "Linen napkin set",
+  "Wooden spoon",
+]
+  .map(
+    (t, i) => `
+  <li class="bk-pcard" data-bk-pick data-product-id="${P(i + 1)}" data-title="${t.toLowerCase()}">
+    <span class="bk-pimg" aria-hidden="true"></span><span class="bk-ptitle">${t}</span><span class="bk-pprice">₹${(399 + i * 100).toFixed(2)}</span>
+    <input type="hidden" data-bk-variant value="${100 + i}" data-price="${39900 + i * 10000}" data-available="true">
+    <div class="bk-stepper"><button type="button" class="bk-step" data-bk-step="-1" aria-label="Remove one" disabled>−</button><input class="bk-qtyin" type="number" min="0" max="5" value="0" data-bk-qty aria-label="${t}"><button type="button" class="bk-step" data-bk-step="1" aria-label="Add one">+</button></div>
+  </li>`,
+  )
+  .join("");
+const builderTiers = [
+  { quantity: 3, discountType: "FIXED_PRICE", discountValue: "99900" },
+  { quantity: 5, discountType: "FIXED_PRICE", discountValue: "149900" },
+];
+const builderHtml = `
+<div class="bk-card bk-builder" data-bk-bundle data-bundle-id="b2" data-type="ANY_ITEM" data-discount-type="FIXED_PRICE" data-discount-value="99900" data-currency="INR" data-locale="en-IN" data-need="3" data-tiers='${JSON.stringify(builderTiers)}'>
+  <h3 class="bk-title">Build your bundle</h3><span class="bk-badge">Best value</span>
+  <ul class="bk-tiers"><li class="bk-trow" data-bk-tier-row data-qty="3"><span>3 items for ₹999.00</span></li><li class="bk-trow" data-bk-tier-row data-qty="5"><span>5 items for ₹1,499.00</span></li></ul>
+  <label class="bk-sr" for="s">Search products</label><input id="s" class="bk-search" type="search" data-bk-search placeholder="Search products">
+  <ul class="bk-grid">${builderCards}</ul><p class="bk-note" data-bk-noresults hidden>No products match your search</p>
+  <p class="bk-progress" data-bk-progress aria-live="polite"></p><p class="bk-count"><span data-bk-count>0/5</span></p>
+  <p class="bk-price"><span class="bk-label">Bundle price</span> <s class="bk-was" data-bk-original></s> <strong class="bk-now" data-bk-now></strong> <span class="bk-save" data-bk-save></span></p>
+  <p class="bk-note">Price at checkout</p><p class="bk-note" data-bk-note></p>
+  <button type="button" class="bk-add" data-bk-add disabled>Add bundle to cart</button>
+</div>`;
+
 const page = (dir, body, scripts) =>
   `<!doctype html><html dir="${dir}" lang="${dir === "rtl" ? "ar" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font-family:system-ui,sans-serif;margin:0;padding:16px;color:#202223;background:#fff}${css}</style></head><body>${body}${scripts.map((s) => `<script>${asset(s)}</script>`).join("")}</body></html>`;
 
@@ -89,6 +122,14 @@ const SCENES = {
   bundle: { body: bundleHtml, scripts: ["bundlekit-bundle.js"] },
   volume: { body: volumeHtml, scripts: ["bundlekit-volume.js"] },
   cart: { body: cartHtml, scripts: ["bundlekit-cart.js"] },
+  builder: {
+    body: builderHtml,
+    scripts: ["bundlekit-bundle.js"],
+    // pick 3 items so the first tier is reached: shows the highlighted tier, progress text and live price
+    act: async (p) => {
+      for (const i of [0, 1, 2]) await p.locator("[data-bk-step='1']").nth(i).click();
+    },
+  },
 };
 
 const lum = (r, g, b) =>
@@ -130,6 +171,7 @@ const ratio = (a, b) => {
         });
         await p.goto("https://preview.test/");
         await p.waitForTimeout(400);
+        if (scene.act) await scene.act(p);
 
         const m = await p.evaluate(() => {
           const out = {

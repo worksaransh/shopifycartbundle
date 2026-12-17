@@ -38,6 +38,7 @@ export const READ_SHOP_CONFIG = `#graphql
       id
       config: metafield(namespace: "${NAMESPACE}", key: "config") { value }
       upsells: metafield(namespace: "${NAMESPACE}", key: "upsells") { value }
+      builders: metafield(namespace: "${NAMESPACE}", key: "builders") { value }
     }
   }`;
 

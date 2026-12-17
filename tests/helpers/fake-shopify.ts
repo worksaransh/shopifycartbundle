@@ -12,6 +12,10 @@ export class FakeShopify implements AdminLike {
   readonly nodes = new Map<string, "ACTIVE" | "EXPIRED">();
   readonly createdDiscounts: Record<string, any>[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
   private nextNode = 1;
+  /** pages created by the bundle-page feature: handle -> { id, input } */
+  readonly pages = new Map<string, { id: string; input: Record<string, any> }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
+  pageScopeDenied = false;
+  private nextPage = 1;
   failures: Failure[] = [];
   userError: string | null = null;
 
@@ -42,6 +46,36 @@ export class FakeShopify implements AdminLike {
 
     if (query.includes("query ShopId"))
       return this.json({ data: { shop: { id: this.shopGid, currencyCode: "INR" } } });
+
+    if (query.includes("mutation CreateBundlePage")) {
+      this.calls.push({ op: "createPage", size: 1 });
+      if (this.pageScopeDenied) {
+        return this.json({
+          errors: [
+            {
+              message:
+                "Access denied for pageCreate field. Required access: `write_online_store_pages` access scope.",
+            },
+          ],
+        });
+      }
+      const input = v.page as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (this.pages.has(input.handle)) {
+        return this.json({
+          data: {
+            pageCreate: {
+              page: null,
+              userErrors: [
+                { code: "TAKEN", field: ["page", "handle"], message: "Handle has already been taken" },
+              ],
+            },
+          },
+        });
+      }
+      const id = `gid://shopify/Page/${this.nextPage++}`;
+      this.pages.set(input.handle, { id, input });
+      return this.json({ data: { pageCreate: { page: { id, handle: input.handle }, userErrors: [] } } });
+    }
 
     if (query.includes("query DiscountNodeExists")) {
       return this.json({ data: { discountNode: this.nodes.has(v.id) ? { id: v.id } : null } });
@@ -116,9 +150,15 @@ export class FakeShopify implements AdminLike {
     if (query.includes("query ReadShopConfig")) {
       const value = this.store.get(`${this.shopGid}|config`);
       const up = this.store.get(`${this.shopGid}|upsells`);
+      const bu = this.store.get(`${this.shopGid}|builders`);
       return this.json({
         data: {
-          shop: { id: this.shopGid, config: value ? { value } : null, upsells: up ? { value: up } : null },
+          shop: {
+            id: this.shopGid,
+            config: value ? { value } : null,
+            upsells: up ? { value: up } : null,
+            builders: bu ? { value: bu } : null,
+          },
         },
       });
     }

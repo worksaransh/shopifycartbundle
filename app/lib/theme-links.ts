@@ -5,7 +5,12 @@
  *   block: ?template={template}&addAppBlockId={api_key}/{handle}&target={mainSection|newAppsSection|sectionId:...}
  * `api_key` is the app's client id (public). `handle` is the block's Liquid file name in extensions/bundlekit-theme/blocks.
  */
-export const BLOCK_HANDLES = { bundle: "bundle", volume: "volume", embed: "app-embed" } as const;
+export const BLOCK_HANDLES = {
+  bundle: "bundle",
+  builder: "bundle-builder",
+  volume: "volume",
+  embed: "app-embed",
+} as const;
 
 const base = (shopDomain: string, themeId: string) => `https://${shopDomain}/admin/themes/${themeId}/editor`;
 
@@ -14,6 +19,8 @@ export interface ThemeLinks {
   embed: string;
   /** Add the Bundle block to the product page, in a new "Apps" section (works on any Online Store 2.0 theme). */
   bundleBlock: string;
+  /** Add the Bundle builder block to a page (the "Build your own bundle" page), in a new Apps section. */
+  builderBlock: string;
   /** Add the Volume tiers block to the product page. */
   volumeBlock: string;
   /** Just open the theme editor on the product page. */
@@ -28,6 +35,7 @@ export function themeLinks(shopDomain: string, apiKey: string, themeId = "curren
     embed: `${b}?context=apps&template=product&activateAppId=${apiKey}/${BLOCK_HANDLES.embed}`,
     bundleBlock: block(BLOCK_HANDLES.bundle),
     volumeBlock: block(BLOCK_HANDLES.volume),
+    builderBlock: `${b}?template=page&addAppBlockId=${apiKey}/${BLOCK_HANDLES.builder}&target=newAppsSection`,
     productPage: `${b}?template=product`,
   };
 }

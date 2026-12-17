@@ -1,0 +1,122 @@
+{%- comment -%}
+  Bundle builder: the shopper picks items from a pool and the price follows the tiers.
+  Renders mix-and-match bundles (pool = one collection) and any-item bundles (pool = every product in the store).
+  Params: bundle (from the $app:bundlekit metafields), cfg (shop config), heading (optional text).
+  Server-rendered; bundlekit-bundle.js adds the steppers, search, live price and add-to-cart. Prices here are an ESTIMATE;
+  the discount Function decides at checkout. Shows at most 50 products (the first 50 of the pool); search filters those.
+  Renders NOTHING if the pool is missing or empty.
+{%- endcomment -%}
+{%- liquid
+  assign pool_handle = bundle.components.first.handle
+  if bundle.type == 'ANY_ITEM'
+    assign pool = collections['all']
+  else
+    assign pool = collections[pool_handle]
+  endif
+  assign tiers = bundle.tiers
+  assign need = bundle.components.first.quantity
+  if tiers != blank
+    assign need = tiers.first.quantity
+  endif
+  assign max_qty = need
+  if tiers != blank
+    assign max_qty = tiers.last.quantity
+  endif
+-%}
+{%- if pool != blank and pool.products_count > 0 -%}
+  <div class="bk-card bk-builder bk-layout-{{ block.settings.layout | default: 'card' }}" data-bk-bundle
+    data-bundle-id="{{ bundle.id }}" data-type="{{ bundle.type }}"
+    data-discount-type="{{ bundle.discountType }}" data-discount-value="{{ bundle.discountValue }}"
+    data-currency="{{ cart.currency.iso_code }}" data-locale="{{ request.locale.iso_code }}"
+    data-need="{{ need }}"
+    {%- if bundle.type == 'MIX_MATCH' %} data-collection-id="{{ bundle.components.first.collectionId }}"{% endif %}
+    {%- if tiers != blank %} data-tiers="{{ tiers | json | escape }}"{% endif %}
+    data-beacon="/apps/bundlekit/event"
+    {% if block.settings.accent != blank %}style="--color-button:{{ block.settings.accent }}"{% endif %} {{ block.shopify_attributes }}>
+    <h3 class="bk-title">
+      {%- assign s = heading | default: cfg.strings['builder.heading'] -%}
+      {%- if s != blank -%}{{ s | escape }}{%- else -%}{{ bundle.title | escape }}{%- endif -%}
+    </h3>
+    {%- if bundle.badge != blank -%}<span class="bk-badge">{{ bundle.badge | escape }}</span>{%- endif -%}
+
+    {%- if tiers != blank -%}
+      <ul class="bk-tiers" aria-label="{{ bundle.title | escape }}">
+        {%- for tier in tiers -%}
+          <li class="bk-trow" data-bk-tier-row data-qty="{{ tier.quantity }}">
+            {%- liquid
+              if tier.discountType == 'FIXED_PRICE'
+                assign row = cfg.strings['builder.tierRow']
+                if row == blank
+                  assign row = 'builder.tierRow' | t
+                endif
+                assign tv = tier.discountValue | plus: 0
+                assign label = row | replace: '{qty}', tier.quantity | replace: '{price}', tv | money
+              elsif tier.discountType == 'PERCENT'
+                assign row = cfg.strings['builder.tierRowPercent']
+                if row == blank
+                  assign row = 'builder.tierRowPercent' | t
+                endif
+                assign label = row | replace: '{qty}', tier.quantity | replace: '{percent}', tier.discountValue
+              else
+                assign row = cfg.strings['builder.tierRowAmount']
+                if row == blank
+                  assign row = 'builder.tierRowAmount' | t
+                endif
+                assign tv = tier.discountValue | plus: 0
+                assign label = row | replace: '{qty}', tier.quantity | replace: '{amount}', tv | money
+              endif
+            -%}
+            <span>{{ label }}</span>
+          </li>
+        {%- endfor -%}
+      </ul>
+    {%- endif -%}
+
+    <label class="bk-sr" for="bk-search-{{ bundle.id }}">{{ 'builder.search' | t }}</label>
+    <input id="bk-search-{{ bundle.id }}" class="bk-search" type="search" data-bk-search placeholder="{{ 'builder.search' | t }}" autocomplete="off">
+
+    <ul class="bk-grid">
+      {%- for p in pool.products limit: 50 -%}
+        {%- assign dv = p.selected_or_first_available_variant | default: p.variants.first -%}
+        <li class="bk-pcard" data-bk-pick data-product-id="gid://shopify/Product/{{ p.id }}" data-title="{{ p.title | downcase | escape }}">
+          {%- if p.featured_image -%}
+            <img class="bk-pimg" src="{{ p.featured_image | image_url: width: 300 }}" alt="" width="150" height="150" loading="lazy">
+          {%- else -%}
+            <span class="bk-pimg" aria-hidden="true"></span>
+          {%- endif -%}
+          <span class="bk-ptitle">{{ p.title | escape }}</span>
+          <span class="bk-pprice">{{ dv.price | money }}</span>
+          {%- if p.variants.size > 1 -%}
+            <select class="bk-var" data-bk-variant aria-label="{{ p.title | escape }}">
+              {%- for v in p.variants -%}
+                <option value="{{ v.id }}" data-price="{{ v.price }}" data-available="{{ v.available }}" {% if v.id == dv.id %}selected{% endif %}>{{ v.title | escape }}{% unless v.available %} (sold out){% endunless %}</option>
+              {%- endfor -%}
+            </select>
+          {%- else -%}
+            <input type="hidden" data-bk-variant value="{{ dv.id }}" data-price="{{ dv.price }}" data-available="{{ dv.available }}">
+          {%- endif -%}
+          <div class="bk-stepper">
+            <button type="button" class="bk-step" data-bk-step="-1" aria-label="{{ 'builder.decrease' | t: title: p.title }}" disabled>−</button>
+            <input class="bk-qtyin" type="number" min="0" max="{{ max_qty }}" value="0" inputmode="numeric" data-bk-qty aria-label="{{ p.title | escape }}" {% unless dv.available %}disabled{% endunless %}>
+            <button type="button" class="bk-step" data-bk-step="1" aria-label="{{ 'builder.increase' | t: title: p.title }}" {% unless dv.available %}disabled{% endunless %}>+</button>
+          </div>
+        </li>
+      {%- endfor -%}
+    </ul>
+    <p class="bk-note" data-bk-noresults hidden>{{ 'builder.noResults' | t }}</p>
+
+    <p class="bk-progress" data-bk-progress aria-live="polite"></p>
+    <p class="bk-count"><span data-bk-count>0/{{ max_qty }}</span></p>
+
+    <p class="bk-price">
+      <span class="bk-label">{%- assign s = cfg.strings['bundle.price'] -%}{%- if s != blank -%}{{ s }}{%- else -%}{{ 'bundle.price' | t }}{%- endif -%}</span>
+      <s class="bk-was" data-bk-original></s> <strong class="bk-now" data-bk-now></strong> <span class="bk-save" data-bk-save></span>
+    </p>
+    <p class="bk-note">{{ 'price.atCheckout' | t }}</p>
+    <p class="bk-note" data-bk-note></p>
+    <button type="button" class="bk-add" data-bk-add disabled>
+      {%- assign s = cfg.strings['bundle.add'] -%}{%- if s != blank -%}{{ s }}{%- else -%}{{ 'bundle.add' | t }}{%- endif -%}
+    </button>
+    <script type="application/json" data-bk-strings>{{ cfg.strings | json }}</script>
+  </div>
+{%- endif -%}

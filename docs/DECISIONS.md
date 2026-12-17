@@ -20,7 +20,7 @@ What we chose and why. Newest at the bottom of each section. Versions verified 2
 
 ## Scopes (minimum, each justified)
 
-`read_products,write_products,read_orders,write_discounts`
+`read_products,write_products,read_orders,write_discounts,write_online_store_pages`
 
 - `read_products`: resource picker and product/variant lookups for bundle and rule setup.
 - `write_products`: **confirmed required (Phase 1).** `metafieldsSet` "requires the same access level needed to mutate the
@@ -28,6 +28,8 @@ What we chose and why. Newest at the bottom of each section. Versions verified 2
   one shop-level metafield keyed by product (see BACKLOG).
 - `read_orders`: `orders/paid` and `refunds/create` attribution. Limitation: only the last 60 days are readable.
   `read_all_orders` is NOT requested; historic backfill is out of scope for v1.
+- `write_online_store_pages`: **added 2026-12-17** for the "Create bundle page" button (`pageCreate` accepts `write_content` or
+  `write_online_store_pages`; the narrower one is used, so BundleKit cannot touch blog articles). Existing installs must approve it.
 - `write_discounts`: create/update/pause the automatic app discount (`discountAutomaticAppCreate`).
 - Not requested: `read_themes` (embed-activation check uses manual confirm fallback until verified), customer scopes
   (we store no customer data), `read_all_orders`.
@@ -174,6 +176,24 @@ measured (no store); defaults are chosen so a fixed bundle is: pick products, Ne
 - **Bundle badge** is now persisted (`Bundle.badge`), shown in the storefront metafield, and stripped from the size-limited Function pack.
 - **Edit bundle** (title, badge, discount, quantities) added; products are not editable (create a new bundle). Rolls back on non-retriable sync failures.
 - **Theme deep links** use the documented format (`activateAppId` / `addAppBlockId` with `api_key/handle`, `target=newAppsSection`).
+
+## Any-item bundles, tiers and the bundle page (2026-12-17)
+
+- **Three bundle types:** FIXED (products), MIX_MATCH (one collection pool), ANY_ITEM (whole-store pool). Pool bundles can be priced by ONE price
+  or by 2 to 5 TIERS. Tier prices use one discount type per bundle (percent, amount off, or fixed price for the group).
+- **Tier semantics (`computeBundleDiscount`, tested incl. property tests):** pool units are counted together; the highest tier whose quantity is at
+  most the total applies and covers exactly that many units (first units in cart order); extra units stay full price. The storefront
+  prevents leftovers: "Add to cart" is enabled only at an exact tier size and "+" is disabled at the largest tier. Fixed prices never raise the price.
+- **Any item** is "any line carrying this bundle's `_bundle_id`". The Function never needs a collection for it, and a forged id on an incomplete
+  cart still gets nothing.
+- **Bundle page, without patching themes:** the app creates an UNPUBLISHED page via `pageCreate` with an app metafield `bundle_id`; the Bundle builder
+  block renders only when the page carries that metafield (or its "Bundle ID" setting is filled), so adding it to the shared page template changes no
+  other page. The merchant adds the block (deep link), publishes the page, previews it. Pages are created unpublished on purpose.
+- **Data:** `BundleType.ANY_ITEM`, `Bundle.tiers`, `Bundle.pageGid/pageHandle`; new shop metafield `builders` (mix-and-match and any-item bundles); tiers
+  travel in the Function pack (small), the badge and handles do not.
+- **Limits (known):** the builder renders the first 50 products of its pool (Liquid) with client-side search; `collections['all']` is the whole-store pool.
+  A bundle with fixed-price or amount tiers is hidden for carts in another currency.
+- **Edit and failure handling:** tiers are editable; a change that cannot go live is rolled back (as before). A bundle saved as a draft now tells the merchant why.
 
 ## Open items (carry forward)
 

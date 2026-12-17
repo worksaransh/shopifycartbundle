@@ -5,17 +5,26 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
 import { ListSkeleton } from "../components/ListSkeleton";
 import { productPreviewUrl } from "../lib/theme-links";
+import { BUNDLE_TYPES, tierSummary, type BundleKind, type DiscountKind } from "../lib/bundle-ui";
+import { formatMoney } from "@bundlekit/widgets";
 import { authenticate } from "../shopify.server";
 import { deleteBundles, setBundlesStatus } from "../services/bundles/service.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const q = new URL(request.url).searchParams.get("q")?.trim() ?? "";
+  const notice = new URL(request.url).searchParams.get("notice");
+  const cur = (await (
+    await admin.graphql(`#graphql\n    query ListShop { shop { currencyCode } }`)
+  ).json()) as {
+    data: { shop: { currencyCode: string } };
+  };
+  const currency = cur.data.shop.currencyCode;
   const shop = await db.shop.findUnique({
     where: { domain: session.shop },
     select: { id: true, syncStatus: true, syncError: true },
   });
-  if (!shop) return { bundles: [], q, syncStatus: "IDLE" as const, syncError: null };
+  if (!shop) return { bundles: [], q, notice, currency, syncStatus: "IDLE" as const, syncError: null };
 
   const bundles = await db.bundle.findMany({
     where: { shopId: shop.id, ...(q ? { title: { contains: q, mode: "insensitive" } } : {}) },
@@ -31,14 +40,23 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const byRef = new Map(stats.map((s) => [s.refId, s]));
   return {
     q,
+    notice,
+    currency,
     syncStatus: shop.syncStatus,
     syncError: shop.syncError,
     bundles: bundles.map((b) => ({
       id: b.id,
       title: b.title,
-      type: b.type,
+      type: b.type as BundleKind,
       status: b.status,
       products: ((b.items ?? []) as unknown[]).length,
+      discountType: b.discountType as DiscountKind,
+      discountValue: b.discountValue,
+      tiers: ((b.tiers ?? []) as unknown as { quantity: number; discountValue: string }[]).map((t) => ({
+        quantity: t.quantity,
+        discountValue: t.discountValue,
+      })),
+      hasPage: !!b.pageGid,
       previewUrl: productPreviewUrl(
         session.shop,
         ((b.items ?? []) as unknown as { handle?: string; productGid?: string }[]).find((i) => i.productGid)
@@ -69,10 +87,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 };
 
 export default function Bundles() {
-  const { bundles, q } = useLoaderData<typeof loader>();
+  const { bundles, q, notice, currency } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const nav = useNavigation();
   const [selected, setSelected] = useState<string[]>([]);
+  const locale = typeof navigator === "undefined" ? "en" : navigator.language;
+  const money = (m: number) => formatMoney(m, currency, locale);
+  /** "15% off", "₹999", or the tier list for tiered bundles. */
+  const priceText = (b: (typeof bundles)[number]) =>
+    b.tiers.length > 0
+      ? tierSummary(b.tiers, b.discountType, money)
+      : b.discountType === "PERCENT"
+        ? `${b.discountValue}% off`
+        : b.discountType === "AMOUNT"
+          ? `${money(Number(b.discountValue))} off`
+          : money(Number(b.discountValue));
   const toggle = (id: string) =>
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const submit = useSubmit();
@@ -94,6 +123,12 @@ export default function Bundles() {
       {result && (
         <s-banner tone={result.ok ? "success" : "critical"} heading={result.ok ? "Done" : "Not live yet"}>
           {result.message}
+        </s-banner>
+      )}
+
+      {notice && (
+        <s-banner tone="warning" heading="Saved, but not live yet">
+          {notice}
         </s-banner>
       )}
 
@@ -145,7 +180,8 @@ export default function Bundles() {
               <s-table-header>Select</s-table-header>
               <s-table-header>Name</s-table-header>
               <s-table-header>Type</s-table-header>
-              <s-table-header>Products</s-table-header>
+              <s-table-header>Price</s-table-header>
+              <s-table-header>Page</s-table-header>
               <s-table-header>Status</s-table-header>
               <s-table-header>Orders</s-table-header>
               <s-table-header>Revenue</s-table-header>
@@ -162,8 +198,17 @@ export default function Bundles() {
                     />
                   </s-table-cell>
                   <s-table-cell>{b.title}</s-table-cell>
-                  <s-table-cell>{b.type === "FIXED" ? "Fixed" : "Mix and match"}</s-table-cell>
-                  <s-table-cell>{b.products}</s-table-cell>
+                  <s-table-cell>{BUNDLE_TYPES[b.type].short}</s-table-cell>
+                  <s-table-cell>{priceText(b)}</s-table-cell>
+                  <s-table-cell>
+                    {b.type === "FIXED" ? (
+                      "Product page"
+                    ) : b.hasPage ? (
+                      "Created"
+                    ) : (
+                      <s-link href={`/app/bundles/${b.id}`}>Create page</s-link>
+                    )}
+                  </s-table-cell>
                   <s-table-cell>
                     <s-badge tone={b.status === "ACTIVE" ? "success" : "neutral"}>
                       {b.status === "ACTIVE" ? "Active" : b.status === "PAUSED" ? "Paused" : "Draft"}

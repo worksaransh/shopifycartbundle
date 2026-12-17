@@ -9,11 +9,33 @@ For an account manager. About 15 minutes. Not yet timed with a person who has no
 
 ## 1. Bundle (about 1 minute)
 
+Three kinds. Pick the one that fits the offer:
+
+| Kind              | Shopper experience                                  | Example                |
+| ----------------- | --------------------------------------------------- | ---------------------- |
+| **Fixed bundle**  | Specific products sold together on the product page | Mug + plate for ₹999   |
+| **Mix and match** | Shopper picks items from one collection             | Any 3 candles for ₹999 |
+| **Any items**     | Shopper picks items from your whole store           | Any 3 items for ₹999   |
+
+**Fixed bundle**
+
 1. Bundles > Create bundle. Pick **Fixed bundle**, Next.
-2. Pick 2 or more products, Next. (Mix and match: pick one collection and how many items shoppers choose.)
-3. Leave the discount at 15% or change it. The preview shows the shopper's card. **Save and activate**.
-4. Theme editor > open a product page > add the **Bundle** block. Save.
+2. Pick 2 or more products, Next.
+3. Choose how the price is set: percent off, amount off, or a fixed bundle price. The preview shows the shopper's card. **Save and activate**.
+4. Theme editor > open a product page > add the **Bundle** block (the Home checklist has a one-click button). Save.
    Shoppers add all items with one button. If any item is removed from the cart, the discount disappears at checkout.
+
+**Mix and match / Any items**
+
+1. Create bundle > pick the kind. For mix and match, pick the collection. Next.
+2. Choose **One price** (for example any 3 items for ₹999) or **Tiered pricing** (buy more, pay less):
+   add 2 to 5 tiers, for example 3 items for ₹999 and 5 items for ₹1,499. The quantity must rise on each tier, and the price must not drop.
+3. Save and activate. You land on the bundle's page, where **Create bundle page** makes the page shoppers use.
+4. Follow the three steps shown there: add the **Bundle builder** block, publish the page in Shopify admin, preview it.
+
+Good to know: shoppers must pick exactly one of your tier sizes (the page tells them how many more to add), so nobody is left with unpriced extras.
+The builder shows the first 50 products of the collection (or of your store); shoppers can search them. Fixed-price and amount-off tiers apply only
+to carts in your store currency; percent tiers work in any currency.
 
 ## 2. Volume discount
 

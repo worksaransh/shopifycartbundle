@@ -1,5 +1,7 @@
 {%- comment -%}
-  Bundle block (product page). Server-rendered from the product metafield `bundles`; bundlekit-bundle.js adds variant
+  Bundle block (product page). Fixed bundles are rendered here; mix-and-match bundles are rendered by the shared
+  `bundle-builder` snippet (any-item bundles belong to no product and only appear on a bundle page).
+  Server-rendered from the product metafield `bundles`; bundlekit-bundle.js adds variant
   selection, live price display and add-to-cart. Prices here are an ESTIMATE: the discount Function decides at checkout.
   Renders NOTHING if config is missing, kill switch on, a component product cannot be found, or no real saving exists.
   AMOUNT / FIXED_PRICE bundles are stored in the shop currency, so they are skipped for carts in another currency.
@@ -25,7 +27,17 @@
           assign skip = true
         endif
       endif
-      if bundle.discountType != 'PERCENT' and cart.currency.iso_code != shop.currency
+      assign fixed_money = false
+      if bundle.tiers != blank
+        for tier in bundle.tiers
+          if tier.discountType != 'PERCENT'
+            assign fixed_money = true
+          endif
+        endfor
+      elsif bundle.discountType != 'PERCENT'
+        assign fixed_money = true
+      endif
+      if fixed_money and cart.currency.iso_code != shop.currency
         assign skip = true
       endif
       assign original = 0
@@ -33,6 +45,10 @@
       assign soldout = false
     -%}
     {%- if skip -%}{%- continue -%}{%- endif -%}
+    {%- if bundle.type == 'MIX_MATCH' -%}
+      {% render 'bundle-builder', bundle: bundle, cfg: cfg, heading: block.settings.heading %}
+      {%- continue -%}
+    {%- endif -%}
 
     {%- capture items_html -%}
       {%- if bundle.type == 'FIXED' -%}
@@ -62,18 +78,6 @@
             {%- else -%}
               <input type="hidden" data-bk-variant value="{{ dv.id }}" data-price="{{ dv.price }}" data-available="{{ dv.available }}">
             {%- endif -%}
-          </li>
-        {%- endfor -%}
-      {%- else -%}
-        {%- assign coll = collections[bundle.components.first.handle] -%}
-        {%- if coll == blank or coll.empty -%}{%- assign broken = true -%}{%- endif -%}
-        {%- for p in coll.products limit: 12 -%}
-          {%- assign dv = p.selected_or_first_available_variant | default: p.variants.first -%}
-          <li class="bk-item" data-bk-pick data-product-id="gid://shopify/Product/{{ p.id }}">
-            <span class="bk-name">{{ p.title | escape }}</span>
-            <input type="hidden" data-bk-variant value="{{ dv.id }}" data-price="{{ dv.price }}" data-available="{{ dv.available }}">
-            <label class="bk-sr" for="bk-q-{{ bundle.id }}-{{ p.id }}">{{ p.title | escape }}</label>
-            <input id="bk-q-{{ bundle.id }}-{{ p.id }}" type="number" min="0" max="{{ bundle.components.first.quantity }}" value="0" inputmode="numeric" data-bk-qty {% unless dv.available %}disabled{% endunless %}>
           </li>
         {%- endfor -%}
       {%- endif -%}
@@ -109,15 +113,11 @@
       data-bundle-id="{{ bundle.id }}" data-type="{{ bundle.type }}"
       data-discount-type="{{ bundle.discountType }}" data-discount-value="{{ bundle.discountValue }}"
       data-currency="{{ cart.currency.iso_code }}" data-locale="{{ request.locale.iso_code }}"
-      {%- if bundle.type == 'MIX_MATCH' %} data-need="{{ bundle.components.first.quantity }}" data-collection-id="{{ bundle.components.first.collectionId }}"{% endif %}
       data-beacon="/apps/bundlekit/event"
       {% if block.settings.accent != blank %}style="--color-button:{{ block.settings.accent }}"{% endif %} {{ block.shopify_attributes }}>
       <h3 class="bk-title">{{ block.settings.heading | default: bundle.title | escape }}</h3>
       {%- if bundle.badge != blank -%}<span class="bk-badge">{{ bundle.badge | escape }}</span>{%- endif -%}
-      <ul class="bk-items {% if bundle.type == 'MIX_MATCH' %}bk-mix{% endif %}">{{ items_html }}</ul>
-      {%- if bundle.type == 'MIX_MATCH' -%}
-        <p>{{ bundle.components.first.quantity }} × <span data-bk-count>0/{{ bundle.components.first.quantity }}</span></p>
-      {%- endif -%}
+      <ul class="bk-items">{{ items_html }}</ul>
       <p class="bk-price">
         <span class="bk-label">{%- assign s = cfg.strings['bundle.price'] -%}{%- if s != blank -%}{{ s }}{%- else -%}{{ 'bundle.price' | t }}{%- endif -%}</span>
         {%- if bundle.type == 'FIXED' -%}
@@ -130,7 +130,7 @@
       </p>
       <p class="bk-note">{{ 'price.atCheckout' | t }}</p>
       <p class="bk-note" data-bk-note>{% if soldout %}{{ 'bundle.soldOut' | t }}{% endif %}</p>
-      <button type="button" class="bk-add" data-bk-add {% if soldout or bundle.type == 'MIX_MATCH' %}disabled{% endif %}>
+      <button type="button" class="bk-add" data-bk-add {% if soldout %}disabled{% endif %}>
         {%- assign s = cfg.strings['bundle.add'] -%}{%- if s != blank -%}{{ s }}{%- else -%}{{ 'bundle.add' | t }}{%- endif -%}
       </button>
       <script type="application/json" data-bk-strings>{{ cfg.strings | json }}</script>

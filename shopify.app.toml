@@ -6,7 +6,7 @@ embedded = true
 
 [access_scopes]
 # Minimum for v1; each scope justified in docs/DECISIONS.md.
-scopes = "read_products,write_products,read_orders,write_discounts"
+scopes = "read_products,write_products,read_orders,write_discounts,write_online_store_pages"
 
 [auth]
 redirect_urls = ["https://example.invalid/auth/callback"]

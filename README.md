@@ -8,12 +8,12 @@ stays open.
 
 ## What it does
 
-| Feature                            | Shopper sees                                                | How the discount is enforced                                                              |
-| ---------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| **Bundles** (fixed, mix-and-match) | Bundle card on the product page with one add-to-cart button | Discount Function keyed on a `_bundle_id` line property. Incomplete bundle = no discount. |
-| **Volume discounts**               | Tier table on the product page, active tier highlights      | Discount Function reads the tier rule from a metafield                                    |
-| **Cart upsell**                    | 1 to 3 offer cards in the cart drawer or page               | Same Function, via `_upsell_id` line property                                             |
-| **Free-shipping bar**              | Progress bar above the cart subtotal                        | Display only (shipping itself is configured in Shopify)                                   |
+| Feature                                                           | Shopper sees                                                                                               | How the discount is enforced                                                              |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Bundles** (fixed, mix-and-match, any items; one price or tiers) | Bundle card on the product page, or a "build your own bundle" page with search, steppers and tier progress | Discount Function keyed on a `_bundle_id` line property. Incomplete bundle = no discount. |
+| **Volume discounts**                                              | Tier table on the product page, active tier highlights                                                     | Discount Function reads the tier rule from a metafield                                    |
+| **Cart upsell**                                                   | 1 to 3 offer cards in the cart drawer or page                                                              | Same Function, via `_upsell_id` line property                                             |
+| **Free-shipping bar**                                             | Progress bar above the cart subtotal                                                                       | Display only (shipping itself is configured in Shopify)                                   |
 
 The storefront only **displays** prices. Every discount is computed in a Shopify Function, so it holds at checkout and with
 any theme. The browser is never trusted for a price.

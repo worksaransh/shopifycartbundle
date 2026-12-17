@@ -66,10 +66,16 @@ export async function reconcileShop(
 
   const actual = new Map<string, string | null>();
   const shop = await client.request<{
-    shop: { id: string; config: { value: string } | null; upsells: { value: string } | null };
+    shop: {
+      id: string;
+      config: { value: string } | null;
+      upsells: { value: string } | null;
+      builders: { value: string } | null;
+    };
   }>(READ_SHOP_CONFIG);
   actual.set(`${shopGid}|${KEYS.shopConfig}`, shop.shop.config?.value ?? null);
   actual.set(`${shopGid}|${KEYS.shopUpsells}`, shop.shop.upsells?.value ?? null);
+  actual.set(`${shopGid}|${KEYS.shopBuilders}`, shop.shop.builders?.value ?? null);
 
   if (nodeGid) {
     const node = await client.request<{

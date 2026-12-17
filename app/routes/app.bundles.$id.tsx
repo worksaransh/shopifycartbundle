@@ -9,17 +9,35 @@ import {
   useSubmit,
 } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
-import { currencyExponent, decimalToMinor, minorToDecimal } from "@bundlekit/pricing";
+import { currencyExponent } from "@bundlekit/pricing";
+import { formatMoney } from "@bundlekit/widgets";
 import db from "../db.server";
-import { productPreviewUrl } from "../lib/theme-links";
+import {
+  BUNDLE_TYPES,
+  discountError,
+  formatDiscountInput,
+  parseDiscountInput,
+  tierSummary,
+  type BundleKind,
+  type DiscountKind,
+} from "../lib/bundle-ui";
+import { env } from "../lib/env.server";
+import { productPreviewUrl, themeLinks } from "../lib/theme-links";
 import { authenticate } from "../shopify.server";
 import { updateBundle } from "../services/bundles/service.server";
+import { createBundlePage, pageAdminUrl } from "../services/bundles/page.server";
 
 interface StoredItem {
+  any?: boolean;
   productGid?: string;
   collectionGid?: string;
   handle?: string;
   quantity: number;
+}
+interface StoredTier {
+  quantity: number;
+  discountType: DiscountKind;
+  discountValue: string;
 }
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
@@ -46,31 +64,66 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   );
   const currency = data.shop.currencyCode;
   const exp = currencyExponent(currency);
+  const type = bundle.type as BundleKind;
+  const discountType = bundle.discountType as DiscountKind;
+  const tiers = ((bundle.tiers ?? []) as unknown as StoredTier[]).map((t) => ({
+    quantity: String(t.quantity),
+    value: formatDiscountInput(t.discountValue, discountType, exp),
+  }));
+  const url = new URL(request.url);
+  const links = themeLinks(session.shop, env().SHOPIFY_API_KEY);
+
   return {
     id: bundle.id,
-    type: bundle.type,
+    type,
     status: bundle.status,
     title: bundle.title,
     badge: bundle.badge ?? "",
-    discountType: bundle.discountType,
-    discountText:
-      bundle.discountType === "PERCENT"
-        ? bundle.discountValue
-        : minorToDecimal(Number(bundle.discountValue), exp),
+    discountType,
+    discountText: formatDiscountInput(bundle.discountValue, discountType, exp),
     currency,
-    items: items.map((i) => ({
-      gid: (i.productGid ?? i.collectionGid) as string,
-      title: titles.get((i.productGid ?? i.collectionGid) as string) ?? "Item no longer in your store",
-      quantity: i.quantity,
-      isCollection: !!i.collectionGid,
-    })),
+    tiers,
+    items: items.map((i) => {
+      const gid = i.productGid ?? i.collectionGid ?? "any";
+      return {
+        gid,
+        title: i.any ? "Any product in your store" : (titles.get(gid) ?? "Item no longer in your store"),
+        quantity: i.quantity,
+        isPool: !!(i.collectionGid || i.any),
+      };
+    }),
     previewUrl: productPreviewUrl(session.shop, items.find((i) => i.productGid)?.handle),
+    page:
+      bundle.pageGid && bundle.pageHandle
+        ? {
+            handle: bundle.pageHandle,
+            adminUrl: pageAdminUrl(session.shop, bundle.pageGid),
+            storefrontUrl: `https://${session.shop}/pages/${bundle.pageHandle}`,
+          }
+        : null,
+    builderLink: links.builderBlock,
+    isNew: url.searchParams.get("new") === "1",
+    notice: url.searchParams.get("notice"),
   };
 };
 
 export const action = async ({ request, params }: ActionFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const form = await request.formData();
+
+  if (form.get("intent") === "create-page") {
+    const r = await createBundlePage(session.shop, String(params.id), admin);
+    return r.ok
+      ? {
+          ok: true as const,
+          pageCreated: true,
+          message: r.created
+            ? "Page created. Follow the three steps below to show it to shoppers."
+            : "This bundle already has a page.",
+        }
+      : { ok: false as const, errors: { page: r.message } };
+  }
+
   let payload: Parameters<typeof updateBundle>[2];
   try {
     payload = JSON.parse(String(form.get("payload")));
@@ -85,51 +138,51 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   return result;
 };
 
-type DiscountType = "PERCENT" | "AMOUNT" | "FIXED_PRICE";
-
 export default function EditBundle() {
   const d = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const submit = useSubmit();
-  const saving = useNavigation().state === "submitting";
+  const nav = useNavigation();
+  const saving = nav.state === "submitting" && nav.formData?.get("intent") !== "create-page";
+  const creatingPage = nav.state === "submitting" && nav.formData?.get("intent") === "create-page";
   const exp = currencyExponent(d.currency);
+  const locale = typeof navigator === "undefined" ? "en" : navigator.language;
+  const money = (m: number) => formatMoney(m, d.currency, locale);
+  const pool = d.type !== "FIXED";
+  const tiered = d.tiers.length > 0;
 
   const [title, setTitle] = useState(d.title);
   const [badge, setBadge] = useState(d.badge);
-  const [discountType, setDiscountType] = useState<DiscountType>(d.discountType as DiscountType);
+  const [discountType] = useState<DiscountKind>(d.discountType);
   const [discountText, setDiscountText] = useState(d.discountText);
+  const [tiers, setTiers] = useState(d.tiers);
   const [qty, setQty] = useState<Record<string, number>>(
     Object.fromEntries(d.items.map((i) => [i.gid, i.quantity])),
   );
   const [touched, setTouched] = useState(false);
 
-  const discountValue = (() => {
-    const t = discountText.trim();
-    if (discountType === "PERCENT") return /^\d+$/.test(t) ? Number(t) : NaN;
-    try {
-      return decimalToMinor(t, exp);
-    } catch {
-      return NaN;
-    }
-  })();
+  const discountValue = parseDiscountInput(discountText, discountType, exp);
+  const tierNums = tiers.map((t) => ({
+    quantity: /^\d+$/.test(t.quantity.trim()) ? Number(t.quantity) : NaN,
+    discountValue: parseDiscountInput(t.value, discountType, exp),
+  }));
+  const tiersValid = tierNums.every((t) => Number.isFinite(t.quantity) && Number.isFinite(t.discountValue));
   const dirty =
     title !== d.title ||
     badge !== d.badge ||
-    discountType !== d.discountType ||
     discountText !== d.discountText ||
+    JSON.stringify(tiers) !== JSON.stringify(d.tiers) ||
     d.items.some((i) => qty[i.gid] !== i.quantity);
   const serverErrors = result && !result.ok ? result.errors : {};
-  const err = (k: string) => serverErrors[k];
+  const err = (k: string) => (serverErrors as Record<string, string>)[k];
   const valueError =
-    touched && !Number.isFinite(discountValue)
-      ? discountType === "PERCENT"
-        ? "Enter a whole number from 1 to 90."
-        : "Enter an amount like 150 or 149.50."
+    touched && !tiered && !Number.isFinite(discountValue)
+      ? discountError(discountType)
       : err("discountValue");
 
   const save = () => {
     setTouched(true);
-    if (!Number.isFinite(discountValue)) return;
+    if (tiered ? !tiersValid : !Number.isFinite(discountValue)) return;
     const fd = new FormData();
     fd.set(
       "payload",
@@ -137,12 +190,20 @@ export default function EditBundle() {
         title,
         badge: badge.trim() || undefined,
         discountType,
-        discountValue,
+        discountValue: tiered ? tierNums[0].discountValue : discountValue,
         quantities: qty,
+        ...(tiered ? { tiers: tierNums } : {}),
       }),
     );
     submit(fd, { method: "post" });
   };
+  const createPage = () => {
+    const fd = new FormData();
+    fd.set("intent", "create-page");
+    submit(fd, { method: "post" });
+  };
+  const setTier = (i: number, patch: Partial<{ quantity: string; value: string }>) =>
+    setTiers((cur) => cur.map((t, j) => (j === i ? { ...t, ...patch } : t)));
 
   return (
     <s-page heading={`Edit bundle: ${d.title}`}>
@@ -150,7 +211,24 @@ export default function EditBundle() {
         Bundles
       </s-button>
 
-      {result && result.ok && !result.synced && (
+      {d.isNew && (
+        <s-banner tone="success" heading="Bundle saved and live">
+          {pool
+            ? "Next, create a page where shoppers build this bundle (see Bundle page below)."
+            : "It now shows on the product pages of its products."}
+        </s-banner>
+      )}
+      {d.notice && (
+        <s-banner tone="warning" heading="Saved, but not live yet">
+          {d.notice}
+        </s-banner>
+      )}
+      {result && result.ok && "pageCreated" in result && (
+        <s-banner tone="success" heading="Done">
+          {result.message}
+        </s-banner>
+      )}
+      {result && result.ok && !("pageCreated" in result) && !result.synced && (
         <s-banner tone="critical" heading="Saved, but not live yet">
           {result.syncMessage}
         </s-banner>
@@ -161,7 +239,7 @@ export default function EditBundle() {
         </s-banner>
       )}
 
-      <s-section heading="Details">
+      <s-section heading={`Details (${BUNDLE_TYPES[d.type].label})`}>
         <s-stack gap="base">
           <s-text-field
             label="Title"
@@ -175,48 +253,157 @@ export default function EditBundle() {
             error={err("badge")}
             onInput={(e: Event) => setBadge((e.currentTarget as HTMLInputElement).value)}
           />
-          <s-select
-            label="Discount type"
-            value={discountType}
-            onChange={(e: Event) => {
-              setDiscountType((e.currentTarget as HTMLSelectElement).value as DiscountType);
-              setDiscountText("");
-            }}
-          >
-            <s-option value="PERCENT">Percent off</s-option>
-            <s-option value="AMOUNT">{`Amount off (${d.currency})`}</s-option>
-            <s-option value="FIXED_PRICE">{`Fixed bundle price (${d.currency})`}</s-option>
-          </s-select>
-          <s-text-field
-            label={discountType === "PERCENT" ? "Percent off (1 to 90)" : `Amount in ${d.currency}`}
-            value={discountText}
-            error={valueError}
-            onInput={(e: Event) => setDiscountText((e.currentTarget as HTMLInputElement).value)}
-            onBlur={() => setTouched(true)}
-          />
+          {!tiered && (
+            <s-text-field
+              label={
+                discountType === "PERCENT"
+                  ? "Percent off (1 to 90)"
+                  : discountType === "AMOUNT"
+                    ? `Amount off (${d.currency})`
+                    : `Price (${d.currency})`
+              }
+              value={discountText}
+              error={valueError}
+              onInput={(e: Event) => setDiscountText((e.currentTarget as HTMLInputElement).value)}
+              onBlur={() => setTouched(true)}
+            />
+          )}
+          <s-text>{`Bundle ID: ${d.id}`}</s-text>
         </s-stack>
       </s-section>
 
-      <s-section heading={d.type === "FIXED" ? "Products" : "Collection"}>
-        <s-stack gap="base">
-          <s-text>To change which products are included, create a new bundle.</s-text>
-          {d.items.map((i) => (
-            <s-stack key={i.gid} direction="inline" gap="base" alignItems="end">
-              <s-text>{i.title}</s-text>
-              <s-number-field
-                label={i.isCollection ? "Items to pick" : "Quantity"}
-                min={i.isCollection ? 2 : 1}
-                max={99}
-                value={String(qty[i.gid])}
-                onInput={(e: Event) =>
-                  setQty({ ...qty, [i.gid]: Number((e.currentTarget as HTMLInputElement).value) || 1 })
+      {tiered && (
+        <s-section heading="Tiers">
+          <s-stack gap="base">
+            <s-text>Shoppers get the tier price for exactly that many items.</s-text>
+            {tiers.map((t, i) => (
+              <s-stack key={i} direction="inline" gap="base" alignItems="end">
+                <s-text-field
+                  label={`Tier ${i + 1}: items`}
+                  value={t.quantity}
+                  onInput={(e: Event) =>
+                    setTier(i, { quantity: (e.currentTarget as HTMLInputElement).value })
+                  }
+                  onBlur={() => setTouched(true)}
+                />
+                <s-text-field
+                  label={
+                    discountType === "PERCENT"
+                      ? "Percent off"
+                      : discountType === "AMOUNT"
+                        ? `Amount off (${d.currency})`
+                        : `Price for the group (${d.currency})`
+                  }
+                  value={t.value}
+                  onInput={(e: Event) => setTier(i, { value: (e.currentTarget as HTMLInputElement).value })}
+                  onBlur={() => setTouched(true)}
+                />
+                {tiers.length > 2 && (
+                  <s-button
+                    tone="critical"
+                    variant="tertiary"
+                    onClick={() => setTiers((c) => c.filter((_, j) => j !== i))}
+                  >
+                    Remove
+                  </s-button>
+                )}
+              </s-stack>
+            ))}
+            {tiers.length < 5 && (
+              <s-button
+                onClick={() =>
+                  setTiers([
+                    ...tiers,
+                    {
+                      quantity: String(
+                        (Number.isFinite(tierNums[tierNums.length - 1]?.quantity)
+                          ? tierNums[tierNums.length - 1].quantity
+                          : 1) + 1,
+                      ),
+                      value: "",
+                    },
+                  ])
                 }
-              />
-            </s-stack>
-          ))}
-          {err("items") && <s-text tone="critical">{err("items")}</s-text>}
-        </s-stack>
-      </s-section>
+              >
+                Add tier
+              </s-button>
+            )}
+            {touched && !tiersValid && <s-text tone="critical">Fill in every tier.</s-text>}
+            {err("tiers") && <s-text tone="critical">{err("tiers")}</s-text>}
+            {tiersValid && <s-text>{tierSummary(tierNums, discountType, money)}</s-text>}
+          </s-stack>
+        </s-section>
+      )}
+
+      {!tiered && (
+        <s-section
+          heading={d.type === "FIXED" ? "Products" : d.type === "MIX_MATCH" ? "Collection" : "Items"}
+        >
+          <s-stack gap="base">
+            <s-text>
+              {d.type === "FIXED"
+                ? "To change which products are included, create a new bundle."
+                : "To change the collection, create a new bundle."}
+            </s-text>
+            {d.items.map((i) => (
+              <s-stack key={i.gid} direction="inline" gap="base" alignItems="end">
+                <s-text>{i.title}</s-text>
+                <s-number-field
+                  label={i.isPool ? "Items shoppers pick" : "Quantity"}
+                  min={i.isPool ? 2 : 1}
+                  max={99}
+                  value={String(qty[i.gid])}
+                  onInput={(e: Event) =>
+                    setQty({ ...qty, [i.gid]: Number((e.currentTarget as HTMLInputElement).value) || 1 })
+                  }
+                />
+              </s-stack>
+            ))}
+            {err("items") && <s-text tone="critical">{err("items")}</s-text>}
+          </s-stack>
+        </s-section>
+      )}
+
+      {pool && (
+        <s-section heading="Bundle page">
+          <s-stack gap="base">
+            {!d.page ? (
+              <>
+                <s-paragraph>
+                  Shoppers build this bundle on a page of its own. BundleKit creates the page (hidden until
+                  you publish it), so you only add one block to it.
+                </s-paragraph>
+                <s-button variant="primary" onClick={createPage} {...(creatingPage ? { loading: true } : {})}>
+                  Create bundle page
+                </s-button>
+                {err("page") && <s-text tone="critical">{err("page")}</s-text>}
+              </>
+            ) : (
+              <>
+                <s-text type="strong">{`Page created: /pages/${d.page.handle}`}</s-text>
+                <s-stack gap="small">
+                  <s-text>1. Add the Bundle builder block to the page.</s-text>
+                  <s-button href={d.builderLink} target="_blank">
+                    Add the block in the theme editor
+                  </s-button>
+                  <s-text>2. Publish the page in Shopify admin.</s-text>
+                  <s-button href={d.page.adminUrl} target="_blank">
+                    Open the page in Shopify admin
+                  </s-button>
+                  <s-text>3. Check how it looks on your store.</s-text>
+                  <s-button href={d.page.storefrontUrl} target="_blank">
+                    Preview the page
+                  </s-button>
+                </s-stack>
+                <s-text>
+                  The block only shows on this page, so adding it to the shared page template does not change
+                  your other pages.
+                </s-text>
+              </>
+            )}
+          </s-stack>
+        </s-section>
+      )}
 
       <s-section>
         <s-stack direction="inline" gap="base">

@@ -27,7 +27,7 @@ describe("theme editor deep links", () => {
     const files = readdirSync(new URL("../extensions/bundlekit-theme/blocks", import.meta.url)).map((f) =>
       f.replace(/\.liquid$/, ""),
     );
-    for (const handle of ["bundle", "volume", "app-embed"]) expect(files).toContain(handle);
+    for (const handle of ["bundle", "bundle-builder", "volume", "app-embed"]) expect(files).toContain(handle);
   });
   it("builds product preview links only from safe handles", () => {
     expect(productPreviewUrl("dev.myshopify.com", "blue-mug")).toBe(

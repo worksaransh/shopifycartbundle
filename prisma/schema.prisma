@@ -39,6 +39,8 @@ model Session {
 enum BundleType {
   FIXED
   MIX_MATCH
+  /// Pick N items from anything in the store (no collection).
+  ANY_ITEM
 }
 
 enum RuleStatus {
@@ -117,6 +119,11 @@ model Bundle {
   discountType   DiscountType
   /// PERCENT: basis points-free integer percent (1-90). AMOUNT/FIXED_PRICE: minor units as string.
   discountValue  String
+  /// Tiered pricing for MIX_MATCH / ANY_ITEM: [{ quantity, discountType, discountValue }], 2-5 tiers. Null = single price.
+  tiers          Json?
+  /// Shopify page created for this bundle (builder page): gid and handle. Null = no page yet.
+  pageGid        String?
+  pageHandle     String?
   /// [{ productGid?, collectionGid?, quantity }]
   items          Json
   /// GID of the automatic app discount created via discountAutomaticAppCreate

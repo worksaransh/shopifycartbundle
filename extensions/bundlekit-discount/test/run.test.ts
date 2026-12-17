@@ -396,3 +396,122 @@ describe("date windows (shop timezone, inclusive)", () => {
     expect(out(cart(l, pack({ bundles: [b] }), "INR", "2026-12-01")).c).toHaveLength(2);
   });
 });
+
+describe("any-item and tiered bundles", () => {
+  const anyBundle = (extra: Record<string, unknown> = {}) => ({
+    id: "b1",
+    title: "Any 3",
+    type: "ANY_ITEM",
+    discountType: "FIXED_PRICE",
+    discountValue: "99900",
+    components: [{ any: true, quantity: 3 }],
+    ...extra,
+  });
+  const tier = (quantity: number, discountType: string, discountValue: string) => ({
+    quantity,
+    discountType,
+    discountValue,
+  });
+  const fixedTiers = [tier(3, "FIXED_PRICE", "99900"), tier(5, "FIXED_PRICE", "149900")];
+  const tiered = (tiers: unknown[], extra: Record<string, unknown> = {}) =>
+    anyBundle({ title: "Pick more", tiers, discountValue: "1", ...extra });
+  const items = (n: number, price = "400.00") =>
+    Array.from({ length: n }, (_, i) => ({ id: String(i + 1), product: 10 + i, price, bundle: "b1" }));
+
+  it("25. any 3 items for a fixed price: the discount is the difference, split across the lines", () => {
+    const r = out(
+      cart(
+        [
+          { id: "1", product: 1, price: "400.00", bundle: "b1" },
+          { id: "2", product: 2, price: "300.00", bundle: "b1" },
+          { id: "3", product: 3, price: "500.00", bundle: "b1" },
+        ],
+        pack({ currency: "INR", bundles: [anyBundle()] }),
+      ),
+    );
+    expect(total(r.c)).toBeCloseTo(201); // 1200 - 999
+    expect(r.c).toHaveLength(3);
+    expect(r.c.every((x) => x.message === "Bundle: Any 3")).toBe(true);
+  });
+  it("26. any-item bundle with fewer than N items, or items without the bundle id, gets nothing", () => {
+    expect(out(cart(items(2), pack({ currency: "INR", bundles: [anyBundle()] }))).c).toEqual([]);
+    expect(
+      out(
+        cart(
+          [...items(2), { id: "9", product: 99, price: "400.00" }],
+          pack({ currency: "INR", bundles: [anyBundle()] }),
+        ),
+      ).c,
+    ).toEqual([]);
+  });
+  it("27. tiers: 3 items pay the 3-tier price, 5 items pay the 5-tier price", () => {
+    const p = pack({ currency: "INR", bundles: [tiered(fixedTiers)] });
+    expect(total(out(cart(items(3), p)).c)).toBeCloseTo(1200 - 999);
+    expect(total(out(cart(items(5), p)).c)).toBeCloseTo(2000 - 1499);
+    expect(out(cart(items(2), p)).c).toEqual([]);
+  });
+  it("28. 4 items: the 3-tier covers 3 units, the 4th is left at full price", () => {
+    const r = out(cart(items(4), pack({ currency: "INR", bundles: [tiered(fixedTiers)] })));
+    expect(r.c.map((x) => x.line)).toEqual([L("1"), L("2"), L("3")]);
+    expect(total(r.c)).toBeCloseTo(1200 - 999);
+  });
+  it("29. percent tiers work in any currency; fixed-price tiers are skipped for a cart in another currency", () => {
+    const lines = items(3, "10.00");
+    expect(
+      out(
+        cart(
+          lines,
+          pack({ currency: "INR", bundles: [tiered([tier(2, "PERCENT", "10"), tier(3, "PERCENT", "20")])] }),
+          "USD",
+        ),
+      ).c.length,
+    ).toBeGreaterThan(0);
+    expect(out(cart(lines, pack({ currency: "INR", bundles: [tiered(fixedTiers)] }), "USD")).c).toEqual([]);
+  });
+  it("30. tiered mix-and-match counts only lines in its collection", () => {
+    const b = {
+      id: "b1",
+      title: "Pick",
+      type: "MIX_MATCH",
+      discountType: "PERCENT",
+      discountValue: "1",
+      components: [{ collectionId: C(9), quantity: 1 }],
+      tiers: [tier(2, "PERCENT", "10"), tier(3, "PERCENT", "20")],
+    };
+    const lines = [
+      { id: "1", product: 1, bundle: "b1", inCollections: [9] },
+      { id: "2", product: 2, bundle: "b1", inCollections: [9] },
+      { id: "3", product: 3, bundle: "b1" },
+    ];
+    const r = out(cart(lines, pack({ bundles: [b], collectionIds: [C(9)] })));
+    expect(r.c.map((x) => x.line)).toEqual([L("1"), L("2")]); // 2 in the collection -> the 10% tier; the 3rd line is outside it
+    expect(total(r.c)).toBeCloseTo(20);
+  });
+  it("31. a bundled line does not also get a volume discount (default), tiered or not", () => {
+    const vol = { id: "v1", targetType: "PRODUCT", targetIds: [P(10), P(11), P(12)], mode: "GROUP", tiers };
+    const r = out(cart(items(3), pack({ currency: "INR", bundles: [tiered(fixedTiers)], volume: [vol] })));
+    expect(r.c.every((x) => x.message.startsWith("Bundle"))).toBe(true);
+  });
+  it("32. malformed tiers (not increasing, too few, bad percent, any non-object) give no discount and never throw", () => {
+    const bad = [
+      [tier(5, "FIXED_PRICE", "1"), tier(3, "FIXED_PRICE", "1")],
+      [tier(3, "FIXED_PRICE", "1")],
+      [tier(2, "PERCENT", "10"), tier(3, "PERCENT", "95")],
+      "oops",
+      [null, null],
+    ];
+    for (const t of bad) {
+      const input = cart(items(5), pack({ currency: "INR", bundles: [tiered(t as unknown[])] }));
+      expect(() => cartLinesDiscountsGenerateRun(input)).not.toThrow();
+      expect(out(input).c).toEqual([]);
+    }
+  });
+  it("33. date windows apply to tiered bundles too", () => {
+    const p = pack({
+      currency: "INR",
+      bundles: [tiered(fixedTiers, { startsAt: "2026-12-20", endsAt: "2026-12-31" })],
+    });
+    expect(out(cart(items(3), p, "INR", "2026-12-19")).c).toEqual([]);
+    expect(out(cart(items(3), p, "INR", "2026-12-20")).c.length).toBe(3);
+  });
+});

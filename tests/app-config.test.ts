@@ -31,6 +31,8 @@ describe("shopify.app.toml", () => {
   it("app proxy and scopes match what the code uses", () => {
     expect(toml).toMatch(/subpath = "bundlekit"/);
     expect(toml).toMatch(/prefix = "apps"/);
-    expect(toml).toMatch(/scopes = "read_products,write_products,read_orders,write_discounts"/);
+    expect(toml).toMatch(
+      /scopes = "read_products,write_products,read_orders,write_discounts,write_online_store_pages"/,
+    );
   });
 });

@@ -1,8 +1,17 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import db from "../../db.server";
 import { fieldErrors, bundleInputSchema, type BundleInput } from "./validation";
 import { syncShopMetafields } from "../sync/repo.server";
 import { syncOrRollback } from "../sync/activate.server";
+
+/** Tiers as stored and synced: each tier carries the bundle's discount type, values as strings (the config contract). */
+function tiersJson(b: BundleInput): Prisma.InputJsonValue {
+  return (b.tiers ?? []).map((t) => ({
+    quantity: t.quantity,
+    discountType: b.discountType,
+    discountValue: String(t.discountValue),
+  }));
+}
 
 export type SaveResult =
   | { ok: true; id: string; synced: boolean; syncMessage?: string }
@@ -28,9 +37,15 @@ export async function createBundle(domain: string, raw: unknown): Promise<SaveRe
       badge: b.badge || null,
       status: "ACTIVE",
       discountType: b.discountType,
-      discountValue: String(b.discountValue),
+      // a tiered bundle prices each tier itself; keep the first tier here so the row always has a valid value
+      discountValue: String(b.tiers ? b.tiers[0].discountValue : b.discountValue),
+      ...(b.tiers ? { tiers: tiersJson(b) } : {}),
       items: b.items.map((i) => ({
-        ...(i.productGid ? { productGid: i.productGid } : { collectionGid: i.collectionGid }),
+        ...(i.any
+          ? { any: true }
+          : i.productGid
+            ? { productGid: i.productGid }
+            : { collectionGid: i.collectionGid }),
         ...(i.handle ? { handle: i.handle } : {}),
         quantity: i.quantity,
       })),
@@ -72,9 +87,12 @@ export interface BundleEdit {
   discountValue: number;
   /** New quantity per component GID. Products and collections themselves are not changed here (create a new bundle). */
   quantities: Record<string, number>;
+  /** Tiered bundles: new tiers (quantity and price/discount). Ignored for bundles without tiers. */
+  tiers?: { quantity: number; discountValue: number }[];
 }
 
 interface StoredItem {
+  any?: boolean;
   productGid?: string;
   collectionGid?: string;
   handle?: string;
@@ -97,15 +115,16 @@ export async function updateBundle(domain: string, id: string, edit: BundleEdit)
   const stored = (existing.items ?? []) as unknown as StoredItem[];
   const items = stored.map((i) => ({
     ...i,
-    quantity: edit.quantities[i.productGid ?? i.collectionGid ?? ""] ?? i.quantity,
+    quantity: edit.quantities[i.productGid ?? i.collectionGid ?? (i.any ? "any" : "")] ?? i.quantity,
   }));
   const parsed = bundleInputSchema.safeParse({
     type: existing.type,
     title: edit.title,
     badge: edit.badge,
     discountType: edit.discountType,
-    discountValue: edit.discountValue,
+    discountValue: existing.tiers && edit.tiers?.length ? edit.tiers[0].discountValue : edit.discountValue,
     items,
+    ...(existing.tiers && edit.tiers ? { tiers: edit.tiers } : {}),
   });
   if (!parsed.success) return { ok: false, errors: fieldErrors(parsed.error) };
   const b = parsed.data;
@@ -116,7 +135,8 @@ export async function updateBundle(domain: string, id: string, edit: BundleEdit)
       title: b.title,
       badge: b.badge || null,
       discountType: b.discountType,
-      discountValue: String(b.discountValue),
+      discountValue: String(b.tiers ? b.tiers[0].discountValue : b.discountValue),
+      ...(b.tiers ? { tiers: tiersJson(b) } : {}),
       items,
     },
   });
@@ -128,6 +148,7 @@ export async function updateBundle(domain: string, id: string, edit: BundleEdit)
         badge: existing.badge,
         discountType: existing.discountType,
         discountValue: existing.discountValue,
+        tiers: (existing.tiers ?? Prisma.JsonNull) as Prisma.InputJsonValue,
         items: stored as unknown as Prisma.InputJsonValue,
       },
     });

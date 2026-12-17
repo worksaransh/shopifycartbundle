@@ -75,7 +75,10 @@ Do this on a development store before any client install. Record pass/fail and t
 9. Place 10 orders including a refund. Compare Home numbers with a hand calculation (METRICS.md). Confirm the three payload assumptions in METRICS.md.
 10. Lighthouse on a product page before and after enabling the block (LCP, CLS, TBT); accessibility score 95+ for the block.
 11. Keyboard-only add to cart; screen reader announces the result.
-12. Uninstall and wait for `shop/redact` (or send a test): shop rows are gone.
+12. Any-item and tiers: create an "any 3 items for a fixed price" bundle and a 3/5 tiered one; "Create bundle page"; add the Bundle builder block;
+    publish; on the page pick 2, 3, 4, 5 items: Add is enabled only at 3 and 5, the cart shows the tier price at checkout, and removing an item removes the discount.
+13. Existing installs: open the app and approve the new `write_online_store_pages` permission before using "Create bundle page".
+14. Uninstall and wait for `shop/redact` (or send a test): shop rows are gone.
 
 ## Rollback
 

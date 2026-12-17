@@ -70,9 +70,11 @@ describe("syncShop", () => {
     fake.collections.set(C(2), ids.map(P));
     await syncShop(
       client(fake),
-      state({ bundles: [bundle("b2", [], { items: [{ collectionGid: C(2), quantity: 2 }] })] }),
+      state({
+        bundles: [bundle("b2", [], { type: "MIX_MATCH", items: [{ collectionGid: C(2), quantity: 2 }] })],
+      }),
     );
-    expect(fake.setCalls().map((c) => c.size)).toEqual([25, 25, 13]); // shop config + upsells + 60 products + rule pack
+    expect(fake.setCalls().map((c) => c.size)).toEqual([25, 25, 14]); // shop config + upsells + builders + 60 products + rule pack
   });
 
   it("removes metafields that no longer apply, key by key", async () => {

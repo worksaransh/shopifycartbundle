@@ -53,7 +53,8 @@ interface RawPack {
     endsAt?: string;
     discountType: BundleRule["discountType"];
     discountValue: string;
-    components: { productId?: string; collectionId?: string; quantity: number }[];
+    components: { productId?: string; collectionId?: string; any?: boolean; quantity: number }[];
+    tiers?: { quantity: number; discountType: BundleRule["discountType"]; discountValue: string }[];
   }[];
   volume?: {
     id: string;
@@ -117,13 +118,27 @@ function run(input: FunctionInput): FunctionResult {
   const rules: RulePackInput = {
     bundles: (pack.bundles ?? [])
       .filter((b) => inWindow(b, today))
-      .filter((b) => sameCurrency || b.discountType === "PERCENT")
+      // Fixed amounts are in the shop currency: skip a bundle with any non-percent price in another currency.
+      .filter(
+        (b) =>
+          sameCurrency ||
+          (b.tiers ? b.tiers.every((t) => t.discountType === "PERCENT") : b.discountType === "PERCENT"),
+      )
       .map((b) => ({
         id: b.id,
         title: b.title,
         discountType: b.discountType,
         discountValue: Number(b.discountValue),
         components: b.components,
+        ...(b.tiers
+          ? {
+              tiers: b.tiers.map((t) => ({
+                quantity: t.quantity,
+                discountType: t.discountType,
+                discountValue: Number(t.discountValue),
+              })),
+            }
+          : {}),
       })),
     volume: (pack.volume ?? [])
       .filter((v) => inWindow(v, today))

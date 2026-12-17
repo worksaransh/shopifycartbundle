@@ -27,7 +27,17 @@ export interface PricingLine {
 export interface BundleComponent {
   productId?: string;
   collectionId?: string;
+  /** Matches ANY product: "pick N items from the whole store". Only lines carrying the bundle's `_bundle_id` count. */
+  any?: boolean;
   quantity: number;
+}
+
+/** One step of a tiered bundle: pick `quantity` items, pay `discountValue` (meaning depends on `discountType`). */
+export interface BundleTier {
+  quantity: number;
+  discountType: DiscountType;
+  /** PERCENT: integer 1-90. AMOUNT / FIXED_PRICE: minor units for the whole group of `quantity` items. */
+  discountValue: number;
 }
 
 export interface BundleRule {
@@ -37,6 +47,11 @@ export interface BundleRule {
   /** PERCENT: integer 1-90. AMOUNT / FIXED_PRICE: minor units for ONE bundle instance. */
   discountValue: number;
   components: readonly BundleComponent[];
+  /**
+   * Tiered bundle ("pick 3 for 999, pick 5 for 1499"). When present there is exactly ONE pool component
+   * (a collection or any), its quantity is ignored, and discountType / discountValue above are unused.
+   */
+  tiers?: readonly BundleTier[];
 }
 
 export interface Tier {

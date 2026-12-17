@@ -107,15 +107,47 @@ describe("config-schema", () => {
     const huge = { schemaVersion: 1, bundles: Array.from({ length: 50 }, (_, i) => mk(i)) };
     expect(() => serialize(rulePackSchema, huge, FUNCTION_MAX_BYTES, "pack")).toThrow(/limit is 9500/);
   });
-  it("a bundle may have at most one collection component; upsells offer at most 3 products", () => {
-    const c = (n: number) => ({ collectionId: `gid://shopify/Collection/${n}`, quantity: 1 });
-    expect(bundleSchema.safeParse({ ...bundle, components: [c(1), c(2)] }).success).toBe(false);
+  it("bundle shape rules: one collection pool at most, fixed bundles are products only, tiers only on pooled bundles, upsells offer at most 3", () => {
+    const c = (n: number) => ({ collectionId: `gid://shopify/Collection/${n}`, quantity: 3 });
+    const mix = { ...bundle, type: "MIX_MATCH", components: [c(1)] };
+    expect(bundleSchema.safeParse(mix).success).toBe(true);
+    expect(bundleSchema.safeParse({ ...mix, components: [c(1), c(2)] }).success).toBe(false);
+    expect(
+      bundleSchema.safeParse({ ...mix, components: [c(1), { productId: P(1), quantity: 1 }] }).success,
+    ).toBe(false);
     expect(
       bundleSchema.safeParse({ ...bundle, components: [c(1), { productId: P(1), quantity: 1 }] }).success,
-    ).toBe(true);
+    ).toBe(false); // fixed with a collection
     expect(
       upsellDiscountSchema.safeParse({ id: "u", offerIds: [P(1), P(2), P(3), P(4)], percentOff: 10 }).success,
     ).toBe(false);
+  });
+  it("any-item and tiered bundles", () => {
+    const any = { ...bundle, type: "ANY_ITEM", components: [{ any: true, quantity: 3 }] };
+    expect(bundleSchema.safeParse(any).success).toBe(true);
+    expect(
+      bundleSchema.safeParse({
+        ...any,
+        components: [
+          { any: true, quantity: 3 },
+          { productId: P(1), quantity: 1 },
+        ],
+      }).success,
+    ).toBe(false);
+    const tiers = [
+      { quantity: 3, discountType: "FIXED_PRICE", discountValue: "99900" },
+      { quantity: 5, discountType: "FIXED_PRICE", discountValue: "149900" },
+    ];
+    expect(bundleSchema.safeParse({ ...any, tiers }).success).toBe(true);
+    expect(bundleSchema.safeParse({ ...any, tiers: [tiers[1], tiers[0]] }).success).toBe(false); // not increasing
+    expect(bundleSchema.safeParse({ ...any, tiers: [tiers[0]] }).success).toBe(false); // needs 2+
+    expect(
+      bundleSchema.safeParse({
+        ...any,
+        tiers: [{ ...tiers[0], discountType: "PERCENT", discountValue: "95" }, tiers[1]],
+      }).success,
+    ).toBe(false);
+    expect(bundleSchema.safeParse({ ...bundle, tiers }).success).toBe(false); // fixed bundles cannot be tiered
   });
   it("readers fail safe on unknown versions, bad JSON and bad shapes", () => {
     expect(parseStored(productBundlesSchema, JSON.stringify({ schemaVersion: 2, bundles: [] }))).toBeNull();

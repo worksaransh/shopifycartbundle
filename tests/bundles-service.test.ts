@@ -252,3 +252,147 @@ describe("updateBundle", () => {
     expect(restore.data.items).toEqual(existing.items);
   });
 });
+
+describe("any-item and tiered bundles (wizard validation and service)", () => {
+  const anyInput = {
+    type: "ANY_ITEM",
+    title: "Any 3",
+    discountType: "FIXED_PRICE",
+    discountValue: 99900,
+    items: [{ any: true, quantity: 3 }],
+  };
+  const tiered = {
+    ...anyInput,
+    title: "Pick more",
+    tiers: [
+      { quantity: 3, discountValue: 99900 },
+      { quantity: 5, discountValue: 149900 },
+    ],
+  };
+  const e = (i: unknown) => {
+    const r = bundleInputSchema.safeParse(i);
+    return r.success ? {} : fieldErrors(r.error);
+  };
+
+  it("accepts any-item (fixed price) and tiered bundles", () => {
+    expect(e(anyInput)).toEqual({});
+    expect(e(tiered)).toEqual({});
+    expect(
+      e({
+        ...tiered,
+        type: "MIX_MATCH",
+        items: [{ collectionGid: "gid://shopify/Collection/5", quantity: 3 }],
+      }),
+    ).toEqual({});
+  });
+  it("any-item needs exactly one 'any' rule and at least 2 items", () => {
+    expect(e({ ...anyInput, items: [] }).items).toMatch(/pick N items/);
+    expect(e({ ...anyInput, items: [{ productGid: P(1), quantity: 2 }] }).items).toMatch(/pick N items/);
+    expect(e({ ...anyInput, items: [{ any: true, quantity: 1 }] }).items).toMatch(/at least 2/);
+  });
+  it("tiers: 2 to 5, rising quantity, rising price, percent at most 90, and not on fixed bundles", () => {
+    expect(e({ ...tiered, tiers: [tiered.tiers[0]] }).tiers).toMatch(/at least 2 tiers/);
+    expect(
+      e({ ...tiered, tiers: [2, 3, 4, 5, 6, 7].map((q) => ({ quantity: q, discountValue: q * 1000 })) })
+        .tiers,
+    ).toMatch(/at most 5/);
+    expect(e({ ...tiered, tiers: [tiered.tiers[1], tiered.tiers[0]] }).tiers).toMatch(/must start above 5/);
+    expect(
+      e({
+        ...tiered,
+        tiers: [
+          { quantity: 3, discountValue: 149900 },
+          { quantity: 5, discountValue: 99900 },
+        ],
+      }).tiers,
+    ).toMatch(/costs less than tier 1/);
+    expect(
+      e({
+        ...tiered,
+        discountType: "PERCENT",
+        discountValue: 10,
+        tiers: [
+          { quantity: 2, discountValue: 20 },
+          { quantity: 3, discountValue: 10 },
+        ],
+      }).tiers,
+    ).toMatch(/at least as much/);
+    expect(
+      e({
+        ...tiered,
+        discountType: "PERCENT",
+        discountValue: 10,
+        tiers: [
+          { quantity: 2, discountValue: 10 },
+          { quantity: 3, discountValue: 95 },
+        ],
+      }).tiers,
+    ).toMatch(/at most 90/);
+    expect(e({ ...valid, tiers: tiered.tiers }).tiers).toMatch(/mix-and-match and any-item/);
+    expect(
+      e({
+        ...tiered,
+        tiers: [
+          { quantity: 1, discountValue: 5 },
+          { quantity: 3, discountValue: 9 },
+        ],
+      }).tiers,
+    ).toBeDefined();
+  });
+  it("creates a tiered bundle storing each tier with the bundle's discount type, as the config contract expects", async () => {
+    await createBundle("dev.myshopify.com", tiered);
+    const data = db.bundle.create.mock.calls.at(-1)![0].data;
+    expect(data).toMatchObject({
+      type: "ANY_ITEM",
+      discountType: "FIXED_PRICE",
+      discountValue: "99900",
+      shopId: "shop1",
+    });
+    expect(data.tiers).toEqual([
+      { quantity: 3, discountType: "FIXED_PRICE", discountValue: "99900" },
+      { quantity: 5, discountType: "FIXED_PRICE", discountValue: "149900" },
+    ]);
+    expect(data.items).toEqual([{ any: true, quantity: 3 }]);
+  });
+  it("edits tier quantities and prices, and restores them if the change cannot go live", async () => {
+    const existing = {
+      id: "t1",
+      type: "ANY_ITEM",
+      title: "Pick more",
+      badge: null,
+      discountType: "FIXED_PRICE",
+      discountValue: "99900",
+      tiers: [
+        { quantity: 3, discountType: "FIXED_PRICE", discountValue: "99900" },
+        { quantity: 5, discountType: "FIXED_PRICE", discountValue: "149900" },
+      ],
+      items: [{ any: true, quantity: 3 }],
+    };
+    db.bundle.findFirst.mockResolvedValue(existing);
+    sync
+      .mockResolvedValueOnce({
+        ok: false,
+        message: "Active rules is 12000 bytes; the limit is 9500.",
+        retryScheduled: false,
+        retriable: false,
+      })
+      .mockResolvedValue({ ok: true, set: 1, deleted: 0 });
+    const r = await updateBundle("dev.myshopify.com", "t1", {
+      title: "Pick more",
+      discountType: "FIXED_PRICE",
+      discountValue: 99900,
+      quantities: {},
+      tiers: [
+        { quantity: 4, discountValue: 119900 },
+        { quantity: 6, discountValue: 169900 },
+      ],
+    });
+    expect(r).toMatchObject({ ok: true, synced: false });
+    const [apply, restore] = db.bundle.updateMany.mock.calls.slice(-2).map((c) => c[0].data);
+    expect(apply.tiers).toEqual([
+      { quantity: 4, discountType: "FIXED_PRICE", discountValue: "119900" },
+      { quantity: 6, discountType: "FIXED_PRICE", discountValue: "169900" },
+    ]);
+    expect(restore.tiers).toEqual(existing.tiers);
+  });
+});

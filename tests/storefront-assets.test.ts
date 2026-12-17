@@ -31,7 +31,7 @@ describe("storefront assets", () => {
     }
   });
   it("every Liquid block has a schema and reads only $app:bundlekit metafields (no server calls at render)", async () => {
-    for (const f of ["bundle", "volume", "app-embed"]) {
+    for (const f of ["bundle", "bundle-builder", "volume", "app-embed"]) {
       const src = await readFile(path.join(assets, `blocks/${f}.liquid`), "utf8");
       expect(src, f).toMatch(/{% schema %}[\s\S]*{% endschema %}/);
       expect(src, f).toContain("$app:bundlekit");
