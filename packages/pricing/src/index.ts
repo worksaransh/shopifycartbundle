@@ -8,3 +8,4 @@ export * from "./shipping";
 export * from "./currency";
 export * from "./cart";
 export * from "./upsell";
+export * from "./bogo";

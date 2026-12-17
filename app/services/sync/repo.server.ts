@@ -9,9 +9,10 @@ export const prismaSyncRepo: SyncRepo = {
   async load(shopDomain) {
     const shop = await db.shop.findUnique({ where: { domain: shopDomain } });
     if (!shop) return null;
-    const [bundles, volumeRules, upsellRules] = await Promise.all([
+    const [bundles, volumeRules, bogoRules, upsellRules] = await Promise.all([
       db.bundle.findMany({ where: { shopId: shop.id } }),
       db.volumeRule.findMany({ where: { shopId: shop.id } }),
+      db.bogoRule.findMany({ where: { shopId: shop.id } }),
       db.upsellRule.findMany({ where: { shopId: shop.id } }),
     ]);
     return {
@@ -23,6 +24,7 @@ export const prismaSyncRepo: SyncRepo = {
       upsellRules: upsellRules as unknown as SyncState["upsellRules"],
       bundles: bundles as unknown as SyncState["bundles"],
       volumeRules: volumeRules as unknown as SyncState["volumeRules"],
+      bogoRules: bogoRules as unknown as SyncState["bogoRules"],
     };
   },
   async markSyncing(shopId) {

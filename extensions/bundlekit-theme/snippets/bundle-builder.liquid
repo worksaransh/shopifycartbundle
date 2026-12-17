@@ -3,7 +3,7 @@
   Renders mix-and-match bundles (pool = one collection) and any-item bundles (pool = every product in the store).
   Params: bundle (from the $app:bundlekit metafields), cfg (shop config), heading (optional text).
   Server-rendered; bundlekit-bundle.js adds the steppers, search, live price and add-to-cart. Prices here are an ESTIMATE;
-  the discount Function decides at checkout. Shows at most 50 products (the first 50 of the pool); search filters those.
+  the discount Function decides at checkout. Shows at most 100 products (the first 100 of the pool); search filters those.
   Renders NOTHING if the pool is missing or empty.
 {%- endcomment -%}
 {%- liquid
@@ -76,7 +76,7 @@
     <input id="bk-search-{{ bundle.id }}" class="bk-search" type="search" data-bk-search placeholder="{{ 'builder.search' | t }}" autocomplete="off">
 
     <ul class="bk-grid">
-      {%- for p in pool.products limit: 50 -%}
+      {%- for p in pool.products limit: 100 -%}
         {%- assign dv = p.selected_or_first_available_variant | default: p.variants.first -%}
         <li class="bk-pcard" data-bk-pick data-product-id="gid://shopify/Product/{{ p.id }}" data-title="{{ p.title | downcase | escape }}">
           {%- if p.featured_image -%}

@@ -21,6 +21,7 @@ export default function App() {
         <s-link href="/app">Home</s-link>
         <s-link href="/app/bundles">Bundles</s-link>
         <s-link href="/app/volume">Volume discounts</s-link>
+        <s-link href="/app/bogo">Buy X get Y</s-link>
         <s-link href="/app/upsell">Cart upsell</s-link>
         <s-link href="/app/settings">Settings</s-link>
       </s-app-nav>

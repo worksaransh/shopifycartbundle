@@ -514,4 +514,67 @@ describe("any-item and tiered bundles", () => {
     expect(out(cart(items(3), p, "INR", "2026-12-19")).c).toEqual([]);
     expect(out(cart(items(3), p, "INR", "2026-12-20")).c.length).toBe(3);
   });
+
+  const bogo = (over: object = {}) => ({
+    id: "g1",
+    title: "Buy 2 get 1 free",
+    buyType: "PRODUCT",
+    buyIds: [P(1), P(2)],
+    buyQty: 2,
+    getType: "SAME",
+    getIds: [],
+    getQty: 1,
+    percentOff: 100,
+    ...over,
+  });
+  it("34. buy 2 get 1 free: the cheapest unit is free and the message names the offer", () => {
+    const r = out(
+      cart(
+        [
+          { id: "1", product: 1, qty: 2, price: "500.00" },
+          { id: "2", product: 2, price: "300.00" },
+        ],
+        pack({ currency: "INR", bogo: [bogo()] }),
+      ),
+    );
+    expect(total(r.c)).toBeCloseTo(300);
+    expect(r.c).toHaveLength(1);
+    expect(r.c[0].message).toBe("Offer: Buy 2 get 1 free");
+  });
+  it("35. free gift: buy 2 of product 1, gift product 9 is free only when it is in the cart", () => {
+    const p = pack({
+      currency: "INR",
+      bogo: [bogo({ getType: "PRODUCT", getIds: [P(9)], buyIds: [P(1)] })],
+    });
+    expect(out(cart([{ id: "1", product: 1, qty: 2, price: "500.00" }], p)).c).toEqual([]);
+    const r = out(
+      cart(
+        [
+          { id: "1", product: 1, qty: 2, price: "500.00" },
+          { id: "9", product: 9, price: "250.00" },
+        ],
+        p,
+      ),
+    );
+    expect(total(r.c)).toBeCloseTo(250);
+  });
+  it("36. collection buy target uses the cart's collection membership; windows apply", () => {
+    const p = pack({
+      currency: "INR",
+      collectionIds: [C(5)],
+      bogo: [bogo({ buyType: "COLLECTION", buyIds: [C(5)], startsAt: "2026-12-20" })],
+    });
+    const lines = [{ id: "1", product: 1, qty: 3, price: "100.00", inCollections: [5] }];
+    expect(out(cart(lines, p, "INR", "2026-12-19")).c).toEqual([]);
+    expect(total(out(cart(lines, p, "INR", "2026-12-20")).c)).toBeCloseTo(100);
+  });
+  it("37. a malformed bogo rule gives no discount and never throws", () => {
+    for (const bad of [{ buyQty: 0 }, { percentOff: 150 }, { buyIds: [] }, { getQty: "x" }]) {
+      const input = cart(
+        [{ id: "1", product: 1, qty: 9, price: "100.00" }],
+        pack({ currency: "INR", bogo: [bogo(bad)] }),
+      );
+      expect(out(input).c).toEqual([]);
+    }
+  });
 });

@@ -191,7 +191,7 @@ measured (no store); defaults are chosen so a fixed bundle is: pick products, Ne
   other page. The merchant adds the block (deep link), publishes the page, previews it. Pages are created unpublished on purpose.
 - **Data:** `BundleType.ANY_ITEM`, `Bundle.tiers`, `Bundle.pageGid/pageHandle`; new shop metafield `builders` (mix-and-match and any-item bundles); tiers
   travel in the Function pack (small), the badge and handles do not.
-- **Limits (known):** the builder renders the first 50 products of its pool (Liquid) with client-side search; `collections['all']` is the whole-store pool.
+- **Limits (known):** the builder renders the first 100 products of its pool (Liquid) with client-side search; `collections['all']` is the whole-store pool.
   A bundle with fixed-price or amount tiers is hidden for carts in another currency.
 - **Edit and failure handling:** tiers are editable; a change that cannot go live is rolled back (as before). A bundle saved as a draft now tells the merchant why.
 

@@ -101,6 +101,7 @@ model Shop {
 
   bundles           Bundle[]
   volumeRules       VolumeRule[]
+  bogoRules         BogoRule[]
   upsellRules       UpsellRule[]
   events            EventDaily[]
   attributions      OrderAttribution[]
@@ -144,6 +145,28 @@ model VolumeRule {
   targetGids  String[]
   /// [{ minQty, percentOff }] 2-5 tiers, minQty strictly increasing
   tiers       Json
+  status      RuleStatus  @default(DRAFT)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([shopId, status])
+}
+
+model BogoRule {
+  id          String      @id @default(cuid())
+  shopId      String
+  shop        Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  title       String?
+  buyType     TargetType
+  buyGids     String[]
+  buyQty      Int
+  /// SAME | PRODUCT | COLLECTION (SAME: the free units come from the buy pool)
+  getType     String
+  getGids     String[]    @default([])
+  getQty      Int
+  percentOff  Int
   status      RuleStatus  @default(DRAFT)
   startsAt    DateTime?
   endsAt      DateTime?

@@ -135,6 +135,27 @@ export const volumeRuleSchema = z
   });
 export type VolumeRuleConfig = z.infer<typeof volumeRuleSchema>;
 
+/** Buy X get Y / free gift. See BogoRule in @bundlekit/pricing. */
+export const bogoRuleSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    title: z.string().max(60).optional(),
+    buyType: z.enum(["PRODUCT", "COLLECTION"]),
+    buyIds: z.array(gid).min(1).max(20),
+    buyQty: z.number().int().min(1).max(20),
+    getType: z.enum(["SAME", "PRODUCT", "COLLECTION"]),
+    getIds: z.array(gid).max(20).default([]),
+    getQty: z.number().int().min(1).max(20),
+    percentOff: z.number().int().min(1).max(100),
+    startsAt: isoDate.optional(),
+    endsAt: isoDate.optional(),
+  })
+  .refine((r) => (r.getType === "SAME" ? r.getIds.length === 0 : r.getIds.length > 0), {
+    message: "getIds must be empty for SAME and set otherwise",
+    path: ["getIds"],
+  });
+export type BogoRuleConfig = z.infer<typeof bogoRuleSchema>;
+
 export const shopConfigSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   /** Kill switch: when true every storefront feature renders nothing. */
@@ -209,6 +230,7 @@ export const rulePackSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   bundles: z.array(bundleSchema).max(50).default([]),
   volume: z.array(volumeRuleSchema).max(20).default([]),
+  bogo: z.array(bogoRuleSchema).max(10).default([]),
   upsells: z.array(upsellDiscountSchema).max(20).default([]),
   /** Let volume tiers also apply to lines that are part of a complete bundle. Default off. */
   stackVolumeWithBundles: z.boolean().default(false),

@@ -13,6 +13,7 @@ import {
   SCHEMA_VERSION,
   type BundleConfig,
   type VolumeRuleConfig,
+  type BogoRuleConfig,
 } from "@bundlekit/config-schema";
 
 /** Rows as stored by Prisma, reduced to what sync needs. */
@@ -38,6 +39,20 @@ export interface VolumeRow {
   startsAt: Date | null;
   endsAt: Date | null;
 }
+export interface BogoRow {
+  id: string;
+  title: string | null;
+  status: "ACTIVE" | "PAUSED" | "DRAFT";
+  buyType: "PRODUCT" | "COLLECTION";
+  buyGids: string[];
+  buyQty: number;
+  getType: string;
+  getGids: string[];
+  getQty: number;
+  percentOff: number;
+  startsAt: Date | null;
+  endsAt: Date | null;
+}
 export interface UpsellRow {
   id: string;
   status: "ACTIVE" | "PAUSED" | "DRAFT";
@@ -57,6 +72,7 @@ export interface SyncState {
   bundles: BundleRow[];
   volumeRules: VolumeRow[];
   upsellRules: UpsellRow[];
+  bogoRules?: BogoRow[];
   syncedProductGids: string[];
   ruleDiscountGid: string | null;
 }
@@ -130,6 +146,23 @@ function volumeRowToConfig(v: VolumeRow): VolumeRuleConfig {
   };
 }
 
+export function toBogoConfig(r: BogoRow): BogoRuleConfig {
+  const same = r.getType === "SAME";
+  return {
+    id: r.id,
+    ...(r.title ? { title: r.title } : {}),
+    buyType: r.buyType,
+    buyIds: r.buyGids,
+    buyQty: r.buyQty,
+    getType: same ? "SAME" : r.getType === "COLLECTION" ? "COLLECTION" : "PRODUCT",
+    getIds: same ? [] : r.getGids,
+    getQty: r.getQty,
+    percentOff: r.percentOff,
+    startsAt: iso(r.startsAt),
+    endsAt: iso(r.endsAt),
+  };
+}
+
 /** Collections referenced by ACTIVE rules; their product membership must be resolved before building. */
 export function collectionGidsOf(state: SyncState): string[] {
   const out = new Set<string>();
@@ -139,6 +172,11 @@ export function collectionGidsOf(state: SyncState): string[] {
   }
   for (const v of state.volumeRules) {
     if (v.status === "ACTIVE" && v.targetType === "COLLECTION") v.targetGids.forEach((g) => out.add(g));
+  }
+  for (const r of state.bogoRules ?? []) {
+    if (r.status !== "ACTIVE") continue;
+    if (r.buyType === "COLLECTION") r.buyGids.forEach((g) => out.add(g));
+    if (r.getType === "COLLECTION") r.getGids.forEach((g) => out.add(g));
   }
   for (const u of state.upsellRules) {
     if (u.status === "ACTIVE" && u.triggerType === "COLLECTION") u.triggerGids.forEach((g) => out.add(g));
@@ -301,6 +339,10 @@ export function buildRulePack(state: SyncState, currency: string): BuiltPack {
     .filter((v) => v.status === "ACTIVE")
     .sort((a, b) => a.id.localeCompare(b.id))
     .map(volumeRowToConfig);
+  const bogo = (state.bogoRules ?? [])
+    .filter((r) => r.status === "ACTIVE")
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(toBogoConfig);
   const upsells = state.upsellRules
     .filter((u) => u.status === "ACTIVE" && (u.discountPercent ?? 0) > 0)
     .sort((a, b) => a.id.localeCompare(b.id))
@@ -309,6 +351,10 @@ export function buildRulePack(state: SyncState, currency: string): BuiltPack {
   for (const b of bundles)
     for (const c of b.components) if (c.collectionId) collectionIds.add(c.collectionId);
   for (const v of volume) if (v.targetType === "COLLECTION") v.targetIds.forEach((g) => collectionIds.add(g));
+  for (const r of bogo) {
+    if (r.buyType === "COLLECTION") r.buyIds.forEach((g) => collectionIds.add(g));
+    if (r.getType === "COLLECTION") r.getIds.forEach((g) => collectionIds.add(g));
+  }
   const settings = (state.settings ?? {}) as { stackVolumeWithBundles?: boolean };
   const json = serialize(
     rulePackSchema,
@@ -316,6 +362,7 @@ export function buildRulePack(state: SyncState, currency: string): BuiltPack {
       schemaVersion: SCHEMA_VERSION,
       bundles,
       volume,
+      bogo,
       upsells,
       stackVolumeWithBundles: settings.stackVolumeWithBundles === true,
       collectionIds: [...collectionIds].sort(),
@@ -324,5 +371,5 @@ export function buildRulePack(state: SyncState, currency: string): BuiltPack {
     FUNCTION_MAX_BYTES,
     "Active rules",
   );
-  return { json, empty: bundles.length + volume.length + upsells.length === 0 };
+  return { json, empty: bundles.length + volume.length + bogo.length + upsells.length === 0 };
 }

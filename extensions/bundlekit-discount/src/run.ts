@@ -3,6 +3,7 @@ import {
   currencyExponent,
   decimalToMinor,
   minorToDecimal,
+  type BogoRule,
   type BundleRule,
   type PricingLine,
   type RulePackInput,
@@ -66,6 +67,7 @@ interface RawPack {
     tiers: VolumeRule["tiers"];
   }[];
   upsells?: { id: string; offerIds: string[]; percentOff: number }[];
+  bogo?: (BogoRule & { startsAt?: string; endsAt?: string })[];
 }
 
 export function cartLinesDiscountsGenerateRun(input: FunctionInput): FunctionResult {
@@ -149,6 +151,7 @@ function run(input: FunctionInput): FunctionResult {
         mode: v.mode ?? "GROUP",
         tiers: v.tiers,
       })),
+    bogo: (pack.bogo ?? []).filter((r) => inWindow(r, today)),
     upsells: (pack.upsells ?? []).map((u) => ({ id: u.id, offerIds: u.offerIds, percentOff: u.percentOff })),
     stackVolumeWithBundles: pack.stackVolumeWithBundles === true,
   };

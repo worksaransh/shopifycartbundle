@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 const TENANT_MODELS = new Set([
   "bundle",
   "volumeRule",
+  "bogoRule",
   "upsellRule",
   "eventDaily",
   "orderAttribution",

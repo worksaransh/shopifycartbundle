@@ -4,6 +4,7 @@ const db = vi.hoisted(() => ({
   shop: { findUnique: vi.fn(), update: vi.fn().mockResolvedValue({}) },
   bundle: { findMany: vi.fn().mockResolvedValue([]) },
   volumeRule: { findMany: vi.fn().mockResolvedValue([]) },
+  bogoRule: { findMany: vi.fn().mockResolvedValue([]) },
   upsellRule: { findMany: vi.fn().mockResolvedValue([]) },
 }));
 vi.mock("../app/db.server", () => ({ default: db }));
@@ -40,7 +41,7 @@ describe("prismaSyncRepo", () => {
     });
     const s = await prismaSyncRepo.load("a.myshopify.com");
     expect(s?.ruleDiscountGid).toBe("gid://shopify/DiscountAutomaticNode/9");
-    for (const t of [db.bundle, db.volumeRule, db.upsellRule])
+    for (const t of [db.bundle, db.volumeRule, db.bogoRule, db.upsellRule])
       expect(t.findMany).toHaveBeenCalledWith({ where: { shopId: "shop1" } });
     db.shop.findUnique.mockResolvedValue(null);
     expect(await prismaSyncRepo.load("none.myshopify.com")).toBeNull();

@@ -54,6 +54,25 @@ export interface BundleRule {
   tiers?: readonly BundleTier[];
 }
 
+/**
+ * Buy X get Y ("BOGO", free gift). Buy `buyQty` units matching the buy target, get `getQty` units
+ * `percentOff` off (100 = free). getType SAME means the free units come from the buy pool itself
+ * (buy 2 get 1 free of the same collection): then every group of buyQty + getQty units has its cheapest
+ * getQty units discounted.
+ */
+export interface BogoRule {
+  id: string;
+  title?: string;
+  buyType: TargetType;
+  buyIds: readonly string[];
+  buyQty: number;
+  getType: "SAME" | TargetType;
+  getIds: readonly string[];
+  getQty: number;
+  /** Integer 1-100. */
+  percentOff: number;
+}
+
 export interface Tier {
   minQty: number;
   percentOff: number;

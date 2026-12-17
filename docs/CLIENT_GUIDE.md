@@ -34,8 +34,13 @@ Three kinds. Pick the one that fits the offer:
 4. Follow the three steps shown there: add the **Bundle builder** block, publish the page in Shopify admin, preview it.
 
 Good to know: shoppers must pick exactly one of your tier sizes (the page tells them how many more to add), so nobody is left with unpriced extras.
-The builder shows the first 50 products of the collection (or of your store); shoppers can search them. Fixed-price and amount-off tiers apply only
+The builder shows the first 100 products of the collection (or of your store); shoppers can search them. Fixed-price and amount-off tiers apply only
 to carts in your store currency; percent tiers work in any currency.
+
+## 1b. Buy X get Y and free gifts
+
+Buy X get Y > choose what the shopper buys and the quantity > choose what they get: "Same items" (buy 2 get 1 free, the cheapest one is free) or a gift product / collection > set the percent off (100 = free) > Save and activate.
+For a gift, the shopper adds the gift to the cart themselves; the price drops to free at checkout. Items already in a complete bundle are skipped.
 
 ## 2. Volume discount
 
